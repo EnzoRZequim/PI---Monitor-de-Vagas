@@ -8,3 +8,4 @@ export const MODELS_DIR = path.join(DATA_DIR, "models");
 export const OCCUPANCY_DIR = path.join(DATA_DIR, "occupancy");
 export const TEMP_DIR = path.join(DATA_DIR, "temp");
 export const VIDEOS_DIR = path.join(DATA_DIR, "videos");
+export const CAMERAS_DIR = path.join(DATA_DIR, "cameras");

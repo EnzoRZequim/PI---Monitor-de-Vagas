@@ -2,7 +2,6 @@ import { INTEGRACAO_API_URL } from '../config/integracao';
 import type { Mapa } from '../types/Mapa';
 import type { OcupacaoMapa } from '../types/Ocupacao';
 
-
 export interface PayloadIntegracao {
     mapaId: string;
     organizacaoId: string;
@@ -18,17 +17,15 @@ export interface PayloadIntegracao {
     }>;
 }
 
-
 interface EventoPendente {
     payload: PayloadIntegracao;
     tentativas: number;
 }
 
-
-const fila: EventoPendente[] = [];
+const fila = new Map<string, EventoPendente>();
 const MAX_TENTATIVAS = 3;
 const INTERVALO_RETRY_MS = 30000;
-
+let retryAgendado = false;
 
 function montarPayload(mapa: Mapa, ocupacao: OcupacaoMapa): PayloadIntegracao {
     return {
@@ -50,12 +47,10 @@ function montarPayload(mapa: Mapa, ocupacao: OcupacaoMapa): PayloadIntegracao {
     };
 }
 
-
 async function enviar(payload: PayloadIntegracao): Promise<boolean> {
     if (!INTEGRACAO_API_URL) {
         return false;
     }
-
 
     try {
         const resposta = await fetch(INTEGRACAO_API_URL, {
@@ -64,52 +59,47 @@ async function enviar(payload: PayloadIntegracao): Promise<boolean> {
             body: JSON.stringify(payload)
         });
 
-
         return resposta.ok;
     } catch {
         return false;
     }
 }
 
-
 function agendarRetry(): void {
+    if (retryAgendado) return;
+    retryAgendado = true;
     setTimeout(() => {
+        retryAgendado = false;
         void processarFila();
     }, INTERVALO_RETRY_MS);
 }
 
-
 async function processarFila(): Promise<void> {
-    const pendentes = [...fila];
-    fila.length = 0;
-
+    const pendentes = [...fila.values()];
+    fila.clear();
 
     for (const evento of pendentes) {
         const sucesso = await enviar(evento.payload);
 
-
         if (!sucesso) {
             evento.tentativas++;
             if (evento.tentativas < MAX_TENTATIVAS) {
-                fila.push(evento);
+                fila.set(evento.payload.mapaId, evento);
             }
         }
     }
 
-
-    if (fila.length > 0) {
+    if (fila.size > 0) {
         agendarRetry();
     }
 }
 
-
 export function publicarOcupacao(mapa: Mapa, ocupacao: OcupacaoMapa): void {
     const payload = montarPayload(mapa, ocupacao);
 
-
     void enviar(payload).then((sucesso) => {
         if (!sucesso) {
-            fila.push({ payload, tentativas: 1 });
+            fila.set(payload.mapaId, { payload, tentativas: 1 });
             agendarRetry();
         }
     });

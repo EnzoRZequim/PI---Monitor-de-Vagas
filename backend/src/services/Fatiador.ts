@@ -1,13 +1,10 @@
 import ffmpeg from 'fluent-ffmpeg';
 import path from 'path';
 import { mkdir, readdir } from 'fs/promises';
-import { TEMP_DIR } from '../config/paths';
 import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
-
 
 // Configura o caminho do binário ffmpeg (fornecido pelo @ffmpeg-installer/ffmpeg)
 ffmpeg.setFfmpegPath(ffmpegInstaller.path);
-
 
 export interface FrameExtractOptions {
   inputPath: string;
@@ -15,18 +12,16 @@ export interface FrameExtractOptions {
   intervalSeconds?: number;
 }
 
-
 export interface CapturaAoVivoOptions {
   url: string;
   outputDir: string;
   intervalSeconds?: number;
+  onFim?: (motivo: string) => void;
 }
-
 
 export interface CapturaAoVivo {
   parar: () => void;
 }
-
 
 export class Fatiador {
   /**
@@ -37,7 +32,6 @@ export class Fatiador {
   static async extractFrames(opts: FrameExtractOptions): Promise<string[]> {
     await mkdir(opts.outputDir, { recursive: true });
     const interval = opts.intervalSeconds ?? 5;
-
 
     return new Promise<string[]>((resolve, reject) => {
       const command = ffmpeg(opts.inputPath);
@@ -63,7 +57,6 @@ export class Fatiador {
     });
   }
 
-
   /**
    * Inicia a captura contínua de frames a partir de uma URL ao vivo.
    * O FFmpeg gera um frame a cada `intervalSeconds`, mas não espera o fim do vídeo.
@@ -71,11 +64,16 @@ export class Fatiador {
   static iniciarCapturaAoVivo(opts: CapturaAoVivoOptions): CapturaAoVivo {
     const interval = opts.intervalSeconds ?? 5;
 
+    const ehRtsp = opts.url.toLowerCase().startsWith('rtsp://');
+    const inputOptions = ehRtsp ? ['-rtsp_transport', 'tcp'] : [];
 
     const command = ffmpeg(opts.url);
 
+    if (inputOptions.length > 0) {
+      command.inputOptions(inputOptions);
+    }
+
     command
-      .inputOptions(['-rtsp_transport', 'tcp'])
       .noAudio()
       .outputOptions('-vf', `fps=1/${interval}`)
       .outputOptions('-q:v', '2')
@@ -84,13 +82,22 @@ export class Fatiador {
         console.log('[FATIADOR] iniciando captura ao vivo:', linhaComando);
       })
       .on('stderr', (linha) => {
-        console.log('[FATIADOR][FFMPEG]', linha);
+        if (linha.includes('error') || linha.includes('Error') || linha.includes('failed')) {
+          console.error('[FATIADOR][FFMPEG]', linha);
+        }
       })
       .on('error', (erro) => {
         console.error('[FATIADOR] erro na captura ao vivo:', erro.message);
+        if (opts.onFim) {
+          opts.onFim(erro.message);
+        }
+      })
+      .on('end', () => {
+        if (opts.onFim) {
+          opts.onFim('captura encerrada');
+        }
       })
       .run();
-
 
     return {
       parar: () => {
