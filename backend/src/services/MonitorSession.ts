@@ -2,11 +2,14 @@ import { separarVagas } from './SeparadorVaga';
 import { buscarMapa } from './MapaStorage';
 import { Fatiador } from './Fatiador';
 import { MotionDetector } from './MotionDetector';
+import { publicarOcupacao } from './IntegracaoExterna';
+import { enfileirarInferencia } from './FilaInferencia';
+import { registrarOcupacao } from './OcupacaoAtual';
 import type { Mapa } from '../types/Mapa';
-import type { OcupacaoMapa, EstadoVaga } from '../types/Ocupacao';
+import type { OcupacaoMapa } from '../types/Ocupacao';
 import path from 'path';
-import { writeFile, mkdir } from 'fs/promises';
-import { OCCUPANCY_DIR, TEMP_DIR } from '../config/paths';
+import { mkdir, readdir, unlink } from 'fs/promises';
+import { TEMP_DIR } from '../config/paths';
 
 export type SessionStatus = 'IDLE' | 'OBSERVING' | 'ANALYZING' | 'WAITING' | 'STOPPED' | 'COMPLETED' | 'ERROR';
 
@@ -14,12 +17,14 @@ export interface MonitorConfig {
   sessionId: string;
   mapaId: string;
   videoPath: string;
+  videoUrl?: string;
   useMask: boolean;
   useMotionOptimization: boolean;
   intervalSeconds: number;
   onResult: (resultado: MonitorResult) => void;
   onStatus: (status: SessionStatus, info?: any) => void;
   onError: (erro: string) => void;
+  onStreamDown?: (motivo: string) => void;
 }
 
 export interface VagaRegion {
@@ -41,17 +46,27 @@ export interface MonitorResult {
   motionInfo: { changedPixels: number; totalPixels: number; ratio: number } | null;
 }
 
+type ResultadoProcessamento = 'analisado' | 'ignorado' | 'erro';
+
+const MAX_FRAMES_EM_DISCO = 3;
+const WATCHDOG_SEM_FRAME_MS = 60000;
+
 export class MonitorSession {
   private config: MonitorConfig;
   private mapa: Mapa | null = null;
   private detector: MotionDetector;
   private frames: string[] = [];
   private currentFrameIndex = 0;
+  private ultimoFrameNumero = 0;
   private timer: NodeJS.Timeout | null = null;
   private status: SessionStatus = 'IDLE';
   private lastAnalysisTime = 0;
   private motionStartTime: number | null = null;
   private stopped = false;
+  private capturaAoVivo: { parar: () => void } | null = null;
+  private outputDirAoVivo = '';
+  private ultimaOcupacao: OcupacaoMapa | null = null;
+  private watchdog: NodeJS.Timeout | null = null;
 
   constructor(config: MonitorConfig) {
     this.config = config;
@@ -66,6 +81,11 @@ export class MonitorSession {
       this.mapa = await buscarMapa(this.config.mapaId);
       if (!this.mapa) {
         throw new Error('Mapa não encontrado.');
+      }
+
+      if (this.config.videoUrl) {
+        await this.iniciarMonitoramentoAoVivo();
+        return;
       }
 
       this.config.onStatus('IDLE', { message: 'Extraindo frames do vídeo...' });
@@ -96,12 +116,165 @@ export class MonitorSession {
   stop(): void {
     this.stopped = true;
     this.status = 'STOPPED';
+
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
     }
+
+    if (this.watchdog) {
+      clearInterval(this.watchdog);
+      this.watchdog = null;
+    }
+
+    if (this.capturaAoVivo) {
+      this.capturaAoVivo.parar();
+      this.capturaAoVivo = null;
+    }
+
     this.detector.reset();
     this.config.onStatus('STOPPED', { message: 'Monitoramento parado pelo usuário.' });
+  }
+
+  private async iniciarMonitoramentoAoVivo(): Promise<void> {
+    this.outputDirAoVivo = path.join(TEMP_DIR, `frames_${this.config.sessionId}`);
+
+    await mkdir(this.outputDirAoVivo, { recursive: true });
+
+    this.config.onStatus('OBSERVING', {
+      message: 'Conectando ao vídeo em tempo real...',
+    });
+
+    this.capturaAoVivo = Fatiador.iniciarCapturaAoVivo({
+      url: this.config.videoUrl!,
+      outputDir: this.outputDirAoVivo,
+      intervalSeconds: this.config.intervalSeconds,
+      onFim: (motivo) => {
+        if (this.stopped) return;
+        this.config.onStatus('ERROR', { error: `Captura interrompida: ${motivo}` });
+        if (this.config.onStreamDown) {
+          this.config.onStreamDown(motivo);
+        }
+      },
+    });
+
+    this.currentFrameIndex = 0;
+    this.ultimoFrameNumero = 0;
+    this.lastAnalysisTime = 0;
+    this.stopped = false;
+
+    await this.aguardarPrimeiroFrame();
+
+    this.config.onStatus('OBSERVING', {
+      message: 'Monitoramento ao vivo iniciado.',
+    });
+
+    void this.monitorarFramesAoVivo();
+    this.iniciarWatchdog();
+  }
+
+  private async aguardarPrimeiroFrame(): Promise<void> {
+    const tempoMaximo = 30000;
+    const inicio = Date.now();
+
+    while (!this.stopped && Date.now() - inicio < tempoMaximo) {
+      const arquivos = await readdir(this.outputDirAoVivo);
+      const frames = arquivos.filter(
+        (arquivo) => arquivo.startsWith('frame-') && arquivo.endsWith('.jpg')
+      );
+
+      if (frames.length > 0) {
+        console.log('[MONITOR] primeiro frame detectado:', frames[0]);
+        return;
+      }
+
+      await new Promise<void>((resolve) => setTimeout(resolve, 500));
+    }
+
+    if (!this.stopped) {
+      throw new Error('Não foi possível receber frames do vídeo em tempo real.');
+    }
+  }
+
+  private async monitorarFramesAoVivo(): Promise<void> {
+    try {
+      while (!this.stopped) {
+        const arquivos = await readdir(this.outputDirAoVivo);
+
+        const frames = arquivos
+          .filter(
+            (arquivo) => arquivo.startsWith('frame-') && arquivo.endsWith('.jpg')
+          )
+          .map((arquivo) => {
+            const numero = Number.parseInt(arquivo.slice('frame-'.length, -'.jpg'.length), 10);
+            return { numero, caminho: path.join(this.outputDirAoVivo, arquivo) };
+          })
+          .filter((item) => !Number.isNaN(item.numero))
+          .sort((a, b) => a.numero - b.numero);
+
+        this.frames = frames.map((item) => item.caminho);
+
+        const novosFrames = frames.filter((item) => item.numero > this.ultimoFrameNumero);
+
+        if (novosFrames.length > 0) {
+          console.log('[MONITOR] novos frames detectados:', novosFrames.length);
+        }
+
+        for (const item of novosFrames) {
+          if (this.stopped) return;
+
+          await this.processarFrame(item.caminho, item.numero);
+          this.ultimoFrameNumero = item.numero;
+          await this.limparFramesAntigos(item.numero);
+        }
+
+        await new Promise<void>((resolve) => setTimeout(resolve, 500));
+      }
+    } catch (erro: any) {
+      if (!this.stopped) {
+        console.error('[MONITOR] erro no loop de frames ao vivo:', erro.message);
+        this.config.onError(erro.message || 'Erro no monitoramento ao vivo.');
+        this.config.onStatus('ERROR', { error: erro.message });
+      }
+    }
+  }
+
+  private async limparFramesAntigos(numeroAtual: number): Promise<void> {
+    const arquivos = await readdir(this.outputDirAoVivo);
+    const frames = arquivos.filter(
+      (arquivo) => arquivo.startsWith('frame-') && arquivo.endsWith('.jpg')
+    );
+
+    const numeros = frames
+      .map((arquivo) => Number.parseInt(arquivo.slice('frame-'.length, -'.jpg'.length), 10))
+      .filter((numero) => !Number.isNaN(numero))
+      .sort((a, b) => a - b);
+
+    const aRemover = numeros.filter((numero) => numero < numeroAtual - (MAX_FRAMES_EM_DISCO - 1));
+
+    for (const numero of aRemover) {
+      const caminho = path.join(this.outputDirAoVivo, `frame-${String(numero).padStart(4, '0')}.jpg`);
+      await unlink(caminho).catch(() => { });
+    }
+  }
+
+  private iniciarWatchdog(): void {
+    if (this.watchdog) return;
+
+    this.watchdog = setInterval(() => {
+      if (this.stopped) return;
+
+      const agora = Date.now();
+      const tempoSemAnalise = agora - this.lastAnalysisTime;
+
+      if (tempoSemAnalise > WATCHDOG_SEM_FRAME_MS) {
+        console.error('[MONITOR] watchdog: sem análise há', tempoSemAnalise, 'ms');
+        this.config.onStatus('ERROR', { error: 'Sem frames novos por tempo prolongado.' });
+        if (this.config.onStreamDown) {
+          this.config.onStreamDown('sem frames novos');
+        }
+      }
+    }, WATCHDOG_SEM_FRAME_MS);
   }
 
   private getVagaRegions(): VagaRegion[] {
@@ -138,18 +311,48 @@ export class MonitorSession {
     }
 
     const framePath = this.frames[this.currentFrameIndex];
+
     if (!framePath) {
       this.currentFrameIndex++;
       this.timer = setTimeout(() => this.processNextFrame(), 500);
       return;
     }
+
+    const resultado = await this.processarFrame(
+      framePath,
+      this.currentFrameIndex
+    );
+
+    if (this.stopped) return;
+
+    this.currentFrameIndex++;
+
+    if (resultado === 'analisado') {
+      this.timer = setTimeout(
+        () => this.processNextFrame(),
+        this.config.intervalSeconds * 1000
+      );
+      return;
+    }
+
+    if (resultado === 'erro') {
+      this.timer = setTimeout(() => this.processNextFrame(), 1000);
+      return;
+    }
+
+    this.timer = setTimeout(() => this.processNextFrame(), 500);
+  }
+
+  private async processarFrame(
+    framePath: string,
+    indice: number
+  ): Promise<ResultadoProcessamento> {
     const fs = await import('fs/promises');
     const frameBuffer = await fs.readFile(framePath);
     const agora = Date.now();
 
     const regions = this.getVagaRegions();
 
-    // Detecção de movimento (se otimização ligada)
     let motionDetected = false;
     let motionInfo: { changedPixels: number; totalPixels: number; ratio: number } | null = null;
 
@@ -163,17 +366,14 @@ export class MonitorSession {
       motionInfo = { changedPixels: result.changedPixels, totalPixels: result.totalPixels, ratio: result.ratio };
     }
 
-    // Máquina de estados
     let deveAnalisar = false;
 
     if (!this.config.useMotionOptimization) {
-      // Sem otimização: analisar sempre a cada intervalo
       const passouIntervalo = agora - this.lastAnalysisTime >= this.config.intervalSeconds * 1000;
       if (passouIntervalo) {
         deveAnalisar = true;
       }
     } else {
-      // Com otimização:
       if (motionDetected) {
         if (this.motionStartTime === null) {
           this.motionStartTime = agora;
@@ -190,9 +390,7 @@ export class MonitorSession {
           this.motionStartTime = null;
         }
       } else {
-        // Movimento cessou (ou nunca começou)
         if (this.motionStartTime !== null) {
-          // Houve movimento e parou: analisar imediatamente para capturar estado pós-ação
           deveAnalisar = true;
           this.motionStartTime = null;
           this.status = 'IDLE';
@@ -204,64 +402,69 @@ export class MonitorSession {
       }
     }
 
-    if (deveAnalisar) {
-      this.status = 'ANALYZING';
-      this.lastAnalysisTime = agora;
+    if (!deveAnalisar) {
+      return 'ignorado';
+    }
 
-      this.config.onStatus('ANALYZING', {
-        message: 'Analisando vagas com IA...',
-        frame: this.currentFrameIndex + 1,
+    this.status = 'ANALYZING';
+    this.lastAnalysisTime = agora;
+
+    this.config.onStatus('ANALYZING', {
+      message: 'Analisando vagas com IA...',
+      frame: indice + 1,
+      totalFrames: this.frames.length,
+    });
+
+    try {
+      const ocupacao = await enfileirarInferencia(() => separarVagas(frameBuffer, this.mapa!));
+
+      const houveMudanca = this.compararOcupacao(ocupacao);
+
+      if (houveMudanca) {
+        this.ultimaOcupacao = ocupacao;
+        registrarOcupacao(ocupacao);
+        publicarOcupacao(this.mapa!, ocupacao);
+      }
+
+      const resultado: MonitorResult = {
+        sessionId: this.config.sessionId,
+        frame: indice + 1,
         totalFrames: this.frames.length,
+        timestamp: new Date().toISOString(),
+        ocupacao,
+        motionDetected,
+        motionInfo,
+      };
+
+      this.config.onResult(resultado);
+
+      this.status = 'WAITING';
+      this.config.onStatus('WAITING', {
+        message: `Aguardando próximo frame (${this.config.intervalSeconds}s)...`,
+        nextFrameIn: this.config.intervalSeconds,
       });
 
-      try {
-        const ocupacao = await separarVagas(frameBuffer, this.mapa!);
-
-        // Salvar resultado em arquivo
-        await this.salvarResultado(ocupacao);
-
-        const resultado: MonitorResult = {
-          sessionId: this.config.sessionId,
-          frame: this.currentFrameIndex + 1,
-          totalFrames: this.frames.length,
-          timestamp: new Date().toISOString(),
-          ocupacao,
-          motionDetected,
-          motionInfo,
-        };
-
-        this.config.onResult(resultado);
-
-        this.status = 'WAITING';
-        this.config.onStatus('WAITING', {
-          message: `Aguardando próximo ciclo (${this.config.intervalSeconds}s)...`,
-          nextFrameIn: this.config.intervalSeconds,
-        });
-
-        // Próximo frame após o intervalo configurado
-        this.timer = setTimeout(() => {
-          this.currentFrameIndex++;
-          this.processNextFrame();
-        }, this.config.intervalSeconds * 1000);
-      } catch (err: any) {
-        this.config.onError(err.message || 'Erro na análise de ocupação.');
-        this.currentFrameIndex++;
-        this.timer = setTimeout(() => this.processNextFrame(), 1000);
-      }
-    } else {
-      // Não analisar este frame, pular para o próximo após curto delay
-      this.currentFrameIndex++;
-      this.timer = setTimeout(() => this.processNextFrame(), 500);
+      return 'analisado';
+    } catch (err: any) {
+      this.config.onError(err.message || 'Erro na análise de ocupação.');
+      return 'erro';
     }
   }
 
-  private async salvarResultado(ocupacao: OcupacaoMapa): Promise<void> {
-    await mkdir(OCCUPANCY_DIR, { recursive: true });
-    const nomeArquivo = `ocupacao_${this.config.sessionId}_${Date.now()}.json`;
-    await writeFile(
-      path.join(OCCUPANCY_DIR, nomeArquivo),
-      JSON.stringify(ocupacao, null, 2),
-      'utf-8'
+  private compararOcupacao(nova: OcupacaoMapa): boolean {
+    if (!this.ultimaOcupacao) return true;
+
+    const anterior = new Map(
+      this.ultimaOcupacao.Vagas.map((vaga) => [vaga.ID, vaga.Ocupada])
     );
+
+    for (const vaga of nova.Vagas) {
+      const estadoAnterior = anterior.get(vaga.ID);
+      if (estadoAnterior === undefined || estadoAnterior !== vaga.Ocupada) {
+        return true;
+      }
+    }
+
+    return false;
   }
 }

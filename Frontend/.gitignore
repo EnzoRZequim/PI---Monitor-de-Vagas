@@ -9,6 +9,13 @@ dist/
 web-build/
 expo-env.d.ts
 
+AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.agents/
+.agent/
+
 # Native
 .kotlin/
 *.orig.*

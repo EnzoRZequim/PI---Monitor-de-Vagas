@@ -4,19 +4,28 @@ import { createServer } from "node:http";
 
 import { ensureDirectories } from "./config/ensureDirectories";
 import { IMAGES_DIR, TEMP_DIR } from "./config/paths";
+import authRouter, { origemFrontend } from "./routes/auth";
+import parceriasRouter from "./routes/parcerias";
 import mapasRouter from "./routes/mapas";
+import { camerasRouter } from "./routes/cameras";
 import { carregarClassificador } from "./services/ClassificadorVagas";
 import { monitorRouter, anexarWebSocket } from "./routes/monitor";
+import { iniciarTodasCameras } from "./services/CameraManager";
 import { iniciarMonitorDemo } from "./services/MonitorDemo";
 
 const app = express();
 
 const porta = 3000;
 
+const corsAutenticacao = cors({ origin: origemFrontend ?? false, credentials: true });
+app.use("/auth", corsAutenticacao, express.json(), authRouter);
+app.use("/parcerias", corsAutenticacao, express.json(), parceriasRouter);
+
 app.use(cors());
 app.use(express.json());
 
 app.use("/mapas", mapasRouter);
+app.use("/cameras", camerasRouter);
 app.use("/monitorar", monitorRouter);
 
 app.use("/imagens", express.static(IMAGES_DIR));
@@ -45,6 +54,8 @@ async function iniciarServidor() {
   httpServer.listen(porta, () => {
     console.log(`API disponível em http://localhost:${porta}`);
     console.log(`Status da API: http://localhost:${porta}/saude`);
+
+    void iniciarTodasCameras();
   });
 }
 

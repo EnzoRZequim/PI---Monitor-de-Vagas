@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 
 import {
+  CAMERAS_DIR,
   IMAGES_DIR,
   MAPS_DIR,
   MODELS_DIR,
@@ -14,6 +15,7 @@ export async function ensureDirectories(): Promise<void> {
     mkdir(MAPS_DIR, { recursive: true }),
     mkdir(MODELS_DIR, { recursive: true }),
     mkdir(OCCUPANCY_DIR, { recursive: true }),
-    mkdir(TEMP_DIR, { recursive: true })
+    mkdir(TEMP_DIR, { recursive: true }),
+    mkdir(CAMERAS_DIR, { recursive: true })
   ]);
 }

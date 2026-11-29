@@ -41,6 +41,13 @@ treino/Mapeador/runs/
 **/__pycache__/
 *.pyc
 
+AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.agents/
+.agent/
+
 # Modelos de IA grandes são gerenciados pelo Git LFS
 # data/models/ é exceção ao ignore de data/ para versionar via LFS
 !data/models/
