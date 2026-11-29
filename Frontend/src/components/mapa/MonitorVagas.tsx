@@ -15,7 +15,7 @@ import {
   type OcupacaoDoBackend,
   type ResumoMapaDoBackend,
 } from '@/dados/api';
-import { vincularMapaAoBloco } from '@/dados/parceiros';
+import { vincularMapaAoBlocoDoLocal } from '@/dados/areaParceiro';
 import { useTelaPequena } from '@/hooks/useTelaPequena';
 import { cores, espaco, fontes, gradientes, larguras, mapa as coresMapa, raio, tipografia } from '@/theme';
 
@@ -39,7 +39,10 @@ type Props = {
 export function MonitorVagas({ mapas, mapaInicial, bloco }: Props) {
   const telaPequena = useTelaPequena();
   const [mapaId, setMapaId] = useState<string | null>(mapaInicial || null);
-  const [mapa, setMapa] = useState<MapaDoBackend | null>(null);
+  // Mapa carregado do backend, com o ID a que pertence (assim um mapa antigo nunca aparece no lugar do novo)
+  const [carregado, setCarregado] = useState<{ id: string; mapa: MapaDoBackend | null; erro: string } | null>(null);
+  // Incrementar busca o mapa de novo (botão "Tentar de novo")
+  const [tentativa, setTentativa] = useState(0);
   const [foto, setFoto] = useState<FotoEscolhida | null>(null);
   const [ocupacao, setOcupacao] = useState<OcupacaoDoBackend | null>(null);
   const [analisando, setAnalisando] = useState(false);
@@ -50,16 +53,21 @@ export function MonitorVagas({ mapas, mapaInicial, bloco }: Props) {
     if (!mapaId) return;
     let ativo = true;
     buscarMapa(mapaId)
-      .then((dados) => ativo && setMapa(dados))
-      .catch((e: unknown) => ativo && setErro(mensagemDoErro(e)));
+      .then((dados) => ativo && setCarregado({ id: mapaId, mapa: dados, erro: '' }))
+      .catch((e: unknown) => ativo && setCarregado({ id: mapaId, mapa: null, erro: mensagemDoErro(e) }));
     return () => {
       ativo = false;
     };
-  }, [mapaId]);
+  }, [mapaId, tentativa]);
+
+  const atual = carregado?.id === mapaId ? carregado : null;
+  const mapa = atual?.mapa ?? null;
+  const erroMapa = atual?.erro ?? '';
 
   function escolherMapa(id: string) {
+    // Escolher o mesmo mapa não muda nada (e não pode apagar o que já está carregado)
+    if (id === mapaId) return;
     setMapaId(id);
-    setMapa(null);
     setOcupacao(null);
     setMensagem('');
     setErro('');
@@ -87,7 +95,7 @@ export function MonitorVagas({ mapas, mapaInicial, bloco }: Props) {
       const ocupadas = resultado.Vagas.filter((vaga) => vaga.Ocupada).length;
       // O backend guardou o resultado como ocupação atual do mapa; ligando o bloco a ele, os cartões
       // do bloco, do campus e do parceiro passam a mostrar esses números
-      if (bloco) vincularMapaAoBloco(bloco.campusId, bloco.blocoId, mapaId);
+      if (bloco) vincularMapaAoBlocoDoLocal(bloco.campusId, bloco.blocoId, mapaId);
       setMensagem(
         `Análise concluída: ${ocupadas} de ${resultado.Vagas.length} vagas ocupadas.` +
           (bloco ? ` Os cartões do ${bloco.nome} já mostram esse resultado.` : ''),
@@ -106,6 +114,15 @@ export function MonitorVagas({ mapas, mapaInicial, bloco }: Props) {
   let areaFoto;
   if (!mapaId) {
     areaFoto = <Text style={styles.vazio}>Selecione um mapa para começar.</Text>;
+  } else if (erroMapa) {
+    areaFoto = (
+      <View style={styles.falha}>
+        <Text style={styles.erro} accessibilityRole="alert">
+          {`Não foi possível carregar o mapa: ${erroMapa}`}
+        </Text>
+        <BotaoIcone tipo="secundario" titulo="Tentar de novo" icone="refresh-cw" onPress={() => setTentativa((n) => n + 1)} />
+      </View>
+    );
   } else if (!mapa) {
     areaFoto = <ActivityIndicator color={cores.primaria} />;
   } else if (!foto) {
@@ -223,6 +240,11 @@ const styles = StyleSheet.create({
     ...tipografia.pequeno,
     alignSelf: 'stretch',
     color: cores.textoSuave,
+  },
+  falha: {
+    alignItems: 'center',
+    gap: espaco[4],
+    padding: espaco[6],
   },
   erro: {
     ...tipografia.corpo,

@@ -16,19 +16,30 @@ export type OcupacaoDoBackend = { MapaID: string; Data: string; Vagas: EstadoVag
 // Mesmo formato de backend/src/types/Mapa.ts (pontos normalizados de 0 a 1 sobre a imagem)
 export type PontoDoBackend = { X: number; Y: number };
 export type VagaDoBackend = { ID: string; Nome: string; Pontos: PontoDoBackend[] };
-export type MapaDoBackend = { ID: string; Nome: string; Imagem: string; Largura: number; Altura: number; Vagas: VagaDoBackend[] };
+export type MapaDoBackend = {
+  ID: string;
+  Nome: string;
+  Imagem: string;
+  Largura: number;
+  Altura: number;
+  // Parceiro e local do mapa. Mapas criados antes desses campos existirem não os têm.
+  OrganizacaoID?: string;
+  EstacionamentoID?: string;
+  Vagas: VagaDoBackend[];
+};
 export type ResumoMapaDoBackend = { ID: string; Nome: string; Imagem: string; QuantidadeVagas: number };
 
-async function requisitar<T>(caminho: string, opcoes?: RequestInit, tempoLimiteMs = TEMPO_LIMITE_MS): Promise<T> {
+// Respostas de sucesso sem dados (ex.: "Câmera iniciada.") também valem: o backend omite o campo `data`
+export async function requisitar<T>(caminho: string, opcoes?: RequestInit, tempoLimiteMs = TEMPO_LIMITE_MS): Promise<T> {
   const controle = new AbortController();
   const temporizador = setTimeout(() => controle.abort(), tempoLimiteMs);
   try {
     const resposta = await fetch(`${API_URL}${caminho}`, { ...opcoes, signal: controle.signal });
     const corpo = (await resposta.json()) as RespostaApi<T>;
-    if (!resposta.ok || !corpo.success || corpo.data === undefined) {
+    if (!resposta.ok || !corpo.success) {
       throw new Error(corpo.error ?? `Erro ${resposta.status} ao falar com o servidor.`);
     }
-    return corpo.data;
+    return corpo.data as T;
   } finally {
     clearTimeout(temporizador);
   }
@@ -63,10 +74,12 @@ async function anexarArquivo(dados: FormData, campo: string, arquivo: FotoEscolh
 
 // ===== Editor de mapas (mesmas rotas do frontend-admin) =====
 
-// Cadastra a imagem de referência e cria o mapa sem vagas (POST /mapas). O ID não é enviado: o
-// backend gera (hoje um número sequencial; com o banco, a coluna auto-incremento) e devolve no mapa.
-export async function criarMapa(nome: string, imagem: FotoEscolhida) {
+// Cadastra a imagem de referência e cria o mapa sem vagas (POST /mapas). O backend exige o ID (letras,
+// números e hífens; veja gerarId em dados/identificadores.ts) e aceita só 2 campos de texto: ID e Nome.
+// Um terceiro campo dá erro 500 (o multer do backend limita a 2 campos), então o mapa não guarda parceiro nem local.
+export async function criarMapa(id: string, nome: string, imagem: FotoEscolhida) {
   const dados = new FormData();
+  dados.append('ID', id);
   dados.append('Nome', nome);
   await anexarArquivo(dados, 'Imagem', imagem, 'imagem.jpg');
   return requisitar<MapaDoBackend>('/mapas', { method: 'POST', body: dados }, TEMPO_LIMITE_ANALISE_MS);

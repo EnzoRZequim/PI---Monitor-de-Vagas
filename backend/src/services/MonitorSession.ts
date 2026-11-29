@@ -141,6 +141,12 @@ export class MonitorSession {
 
     await mkdir(this.outputDirAoVivo, { recursive: true });
 
+    // A captura recomeça em frame-0001: frames da sessão anterior (com número maior) fariam os novos serem ignorados
+    const antigos = (await readdir(this.outputDirAoVivo)).filter(
+      (arquivo) => arquivo.startsWith('frame-') && arquivo.endsWith('.jpg')
+    );
+    await Promise.all(antigos.map((arquivo) => unlink(path.join(this.outputDirAoVivo, arquivo)).catch(() => { })));
+
     this.config.onStatus('OBSERVING', {
       message: 'Conectando ao vídeo em tempo real...',
     });

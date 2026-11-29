@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { CartaoLocal } from '@/components/cartoes/CartaoLocal';
 import { LocalNaoEncontrado } from '@/components/telas/LocalNaoEncontrado';
 import { TelaLista } from '@/components/telas/TelaLista';
-import { buscarCampus, buscarParceiro, blocosDoCampus, type Bloco } from '@/dados/parceiros';
+import { buscarCampus, buscarParceiro, blocosDoCampus, useParceiros, type Bloco } from '@/dados/parceiros';
 import { ocupacaoDoBloco, useOcupacaoAoVivo, useOcupacaoReal } from '@/dados/ocupacaoAoVivo';
 import { salvarUltimoLocal } from '@/dados/ultimoLocal';
 import { rotaDoBloco, rotaDoParceiro } from '@/rotas';
@@ -17,6 +17,8 @@ const textoBusca = (b: Bloco) => b.nome;
 
 export default function TelaBlocos() {
   const { parceiroId, campusId } = useLocalSearchParams<{ parceiroId: string; campusId: string }>();
+  // Relê o catálogo quando a área do parceiro muda um local ou bloco
+  useParceiros();
   const parceiro = buscarParceiro(parceiroId);
   const campus = buscarCampus(parceiro, campusId);
   // Os números dos cartões acompanham a ocupação ao vivo dos mapas
@@ -37,16 +39,16 @@ export default function TelaBlocos() {
       tituloEsquerda
       listaRolavel={LISTA_BLOCOS}
       placeholderBusca="Buscar bloco"
-      itens={campus.blocos}
+      itens={blocosDoCampus(campus)}
       chave={chave}
       textoBusca={textoBusca}
-      // Sem histórico, volta para a lista de locais (ou de parceiros, se só houver um campus)
-      voltarPara={parceiro.campi.length > 1 ? rotaDoParceiro(parceiro) : '/parceiros'}
+      // Sem histórico, volta para a lista de locais do parceiro
+      voltarPara={rotaDoParceiro(parceiro)}
       colunas={3}
       renderItem={(bloco) => (
         <CartaoLocal
           nome={bloco.nome}
-          {...ocupacaoDoBloco(campus.id, bloco)}
+          {...ocupacaoDoBloco(bloco)}
           mostrarBarra
           onPress={() => router.push(rotaDoBloco(parceiro.id, campus.id, bloco.id))}
         />

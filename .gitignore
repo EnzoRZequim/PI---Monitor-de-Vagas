@@ -51,3 +51,6 @@ CLAUDE.local.md
 # Modelos de IA grandes são gerenciados pelo Git LFS
 # data/models/ é exceção ao ignore de data/ para versionar via LFS
 !data/models/
+# Certificado que o MediaMTX gera ao rodar na raiz (não versionar)
+auto.crt
+auto.key

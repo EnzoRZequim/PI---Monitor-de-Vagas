@@ -1,10 +1,16 @@
 import { useLocalSearchParams } from 'expo-router';
+import { useMemo } from 'react';
 
 import { LocalNaoEncontrado } from '@/components/telas/LocalNaoEncontrado';
 import { TelaMapa } from '@/components/telas/TelaMapa';
-import { plantaDoBloco, useOcupacaoReal, useSimulacaoAoVivo, useVagasOcupadas } from '@/dados/ocupacaoAoVivo';
-import { blocosDoCampus, buscarCampus, buscarParceiro, type Bloco, type Campus } from '@/dados/parceiros';
+import { useCameras } from '@/dados/camerasAoVivo';
+import { plantaDoMapa, type Planta } from '@/dados/mapaVagas';
+import { useMapaDoBackend } from '@/dados/mapaReal';
+import { SEM_CONEXAO, useOcupacaoDoMapa, useOcupacaoReal, useOcupacaoWebSocket } from '@/dados/ocupacaoAoVivo';
+import { blocosDoCampus, buscarCampus, buscarParceiro, useParceiros, type Bloco, type Campus } from '@/dados/parceiros';
 import { rotaDoCampus } from '@/rotas';
+
+const PLANTA_VAZIA: Planta = { Largura: 101, Altura: 101, Vagas: [] };
 
 export default function TelaBloco() {
   const { parceiroId, campusId, blocoId } = useLocalSearchParams<{
@@ -12,9 +18,11 @@ export default function TelaBloco() {
     campusId: string;
     blocoId: string;
   }>();
+  // Relê o catálogo quando a área do parceiro muda um local ou bloco
+  useParceiros();
   const parceiro = buscarParceiro(parceiroId);
   const campus = buscarCampus(parceiro, campusId);
-  const bloco = campus?.blocos.find((b) => b.id === blocoId);
+  const bloco = blocosDoCampus(campus).find((b) => b.id === blocoId);
 
   if (!parceiro || !campus || !bloco) return <LocalNaoEncontrado />;
 
@@ -23,16 +31,26 @@ export default function TelaBloco() {
 
 // Separado da rota para os hooks só rodarem quando o bloco existe
 function MapaDoBloco({ parceiroId, campus, bloco }: { parceiroId: string; campus: Campus; bloco: Bloco }) {
-  useSimulacaoAoVivo(campus.id, bloco);
   useOcupacaoReal(blocosDoCampus(campus));
-  const ocupadas = useVagasOcupadas(campus.id, bloco);
+  // Câmera ligada no mapa do bloco: cada análise dela chega pelo WebSocket
+  const { cameras } = useCameras();
+  const camera = bloco.mapaId ? cameras?.find((c) => c.MapaID === bloco.mapaId && c.Ativa) : undefined;
+  useOcupacaoWebSocket(bloco.mapaId, camera?.ID);
+  const { ocupadas, semOcupacao } = useOcupacaoDoMapa(bloco.mapaId);
+
+  // Planta com as vagas reais do mapa do backend. Sem mapa (ou sem servidor), a planta fica vazia e o
+  // motivo aparece no lugar da legenda.
+  const { mapa, falhou } = useMapaDoBackend(bloco.mapaId);
+  const planta = useMemo(() => (mapa ? plantaDoMapa(mapa) : PLANTA_VAZIA), [mapa]);
+  if (bloco.mapaId && !mapa && !falhou) return null;
 
   return (
     <TelaMapa
       titulo={bloco.nome}
       subtitulo={campus.nome}
-      planta={plantaDoBloco(campus.id, bloco)}
+      planta={planta}
       ocupadas={ocupadas}
+      semOcupacao={falhou ? SEM_CONEXAO : semOcupacao}
       voltarPara={rotaDoCampus(parceiroId, campus.id)}
     />
   );

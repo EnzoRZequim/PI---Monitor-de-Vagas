@@ -7,14 +7,16 @@ import { BotaoIcone } from '@/components/botoes/BotaoIcone';
 import { EditorMapas } from '@/components/mapa/EditorMapas';
 import { MonitorVagas } from '@/components/mapa/MonitorVagas';
 import { MonitorVideo } from '@/components/mapa/MonitorVideo';
+import { PainelCameras } from '@/components/mapa/PainelCameras';
 import { TelaParceiro } from '@/components/telas/TelaParceiro';
 import { listarMapas, type ResumoMapaDoBackend } from '@/dados/api';
 import { voltar } from '@/rotas';
 import { cores, espaco, fontes, tipografia } from '@/theme';
 
-type Aba = 'editor' | 'monitor' | 'video';
+type Aba = 'cameras' | 'editor' | 'monitor' | 'video';
 
 const ABAS: { id: Aba; titulo: string }[] = [
+  { id: 'cameras', titulo: 'Câmeras' },
   { id: 'editor', titulo: 'Editor de mapas' },
   { id: 'monitor', titulo: 'Monitor de vagas' },
   { id: 'video', titulo: 'Monitor de vídeo' },
@@ -26,7 +28,7 @@ const ABAS: { id: Aba; titulo: string }[] = [
 export default function TelaMapasEIA() {
   // local e blocoId: o bloco que abriu esta tela (ícone de mapa), ligado ao mapa analisado aqui
   const parametros = useLocalSearchParams<{ aba?: string; mapa?: string; bloco?: string; local?: string; blocoId?: string }>();
-  const [aba, setAba] = useState<Aba>(ABAS.some((a) => a.id === parametros.aba) ? (parametros.aba as Aba) : 'editor');
+  const [aba, setAba] = useState<Aba>(ABAS.some((a) => a.id === parametros.aba) ? (parametros.aba as Aba) : 'cameras');
   const [mapas, setMapas] = useState<ResumoMapaDoBackend[]>([]);
   const [erro, setErro] = useState('');
 
@@ -74,6 +76,16 @@ export default function TelaMapasEIA() {
         </Text>
       )}
 
+      {aba === 'cameras' && (
+        <PainelCameras
+          mapas={mapas}
+          bloco={
+            parametros.local && parametros.blocoId
+              ? { localId: parametros.local, blocoId: parametros.blocoId, nome: parametros.bloco ?? 'bloco' }
+              : undefined
+          }
+        />
+      )}
       {aba === 'editor' && <EditorMapas mapas={mapas} aoAtualizarMapas={atualizarMapas} />}
       {aba === 'monitor' && (
         <MonitorVagas

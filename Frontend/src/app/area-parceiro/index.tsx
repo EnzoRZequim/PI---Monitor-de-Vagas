@@ -13,6 +13,8 @@ import {
   resumoDosLocais,
   useLocaisParceiro,
 } from '@/dados/areaParceiro';
+import { useCameras } from '@/dados/camerasAoVivo';
+import { SEM_CONEXAO, useOcupacaoAoVivo, useOcupacaoReal } from '@/dados/ocupacaoAoVivo';
 import { useTelaPequena } from '@/hooks/useTelaPequena';
 import { rotaDoLocalParceiro } from '@/rotas';
 import { cores, espaco, tipografia } from '@/theme';
@@ -21,8 +23,13 @@ import { cores, espaco, tipografia } from '@/theme';
 export default function TelaPainelParceiro() {
   const locais = useLocaisParceiro();
   const telaPequena = useTelaPequena();
-  const resumo = resumoDosLocais(locais);
-  const percentualCameras = porcentagem(resumo.camerasAtivas, resumo.camerasTotais);
+  // Ocupação e câmeras reais do backend, atualizadas enquanto a tela está aberta
+  useOcupacaoAoVivo();
+  useOcupacaoReal(locais.flatMap((local) => local.blocos));
+  const { cameras } = useCameras();
+  const resumo = resumoDosLocais(locais, cameras);
+  const { ocupacao } = resumo;
+  const semCameras = resumo.camerasAtivas === null || resumo.camerasTotais === null;
 
   // No desktop os quatro cartões dividem a linha; no celular ficam dois por linha, como no Figma
   const estiloDado = telaPequena ? undefined : styles.dado;
@@ -40,22 +47,24 @@ export default function TelaPainelParceiro() {
       <View style={[styles.dados, telaPequena && celular.dados]}>
         <CartaoDado
           titulo="Vagas Monitoradas"
-          valor={String(resumo.vagasTotais)}
+          valor={String(resumo.vagasMonitoradas)}
           legenda={`${resumo.blocosAtivos} blocos`}
           style={estiloDado}
         />
         <CartaoDado
           titulo="Ocupação média"
-          valor={`${porcentagem(resumo.vagasOcupadas, resumo.vagasTotais)}%`}
-          // No Figma (celular) este cartão não tem legenda
-          legenda={telaPequena ? undefined : `${resumo.vagasOcupadas} vagas ocupadas`}
+          valor={ocupacao.semDados ? '—' : `${porcentagem(ocupacao.vagasOcupadas, ocupacao.vagasTotais)}%`}
+          // No Figma (celular) este cartão não tem legenda; sem análise, a legenda diz o motivo
+          legenda={ocupacao.semDados ?? (telaPequena ? undefined : `${ocupacao.vagasOcupadas} vagas ocupadas`)}
           style={estiloDado}
         />
         <CartaoDado
           titulo="Câmeras ativas"
-          valor={`${resumo.camerasAtivas}/${resumo.camerasTotais}`}
-          legenda={`${percentualCameras}%`}
+          valor={semCameras ? '—' : `${resumo.camerasAtivas}/${resumo.camerasTotais}`}
+          legenda={semCameras ? SEM_CONEXAO : `${porcentagem(resumo.camerasAtivas ?? 0, resumo.camerasTotais ?? 0)}% ao vivo`}
           style={estiloDado}
+          // Abre a aba Câmeras (cadastro e controle das câmeras reais do backend)
+          onPress={() => router.push('/area-parceiro/mapas?aba=cameras')}
         />
         <CartaoDado
           titulo={telaPequena ? 'Vagas Registradas' : 'Locais Registrados'}
@@ -73,7 +82,7 @@ export default function TelaPainelParceiro() {
       {locais.length > 0 ? (
         <View style={styles.grade}>
           {locais.map((local) => {
-            const { vagasOcupadas, vagasTotais } = ocupacaoDoLocal(local);
+            const { vagasOcupadas, vagasTotais, semDados } = ocupacaoDoLocal(local);
             const blocos = local.blocos.filter((bloco) => bloco.ativo).length;
             return (
               <View key={local.id} style={[styles.celula, !telaPequena && styles.celulaDesktop]}>
@@ -81,11 +90,11 @@ export default function TelaPainelParceiro() {
                   titulo={local.nome}
                   detalhes={[
                     `${blocos} ${blocos === 1 ? 'Bloco' : 'Blocos'}`,
-                    `${vagasTotais - vagasOcupadas}/${vagasTotais} Vagas livres`,
+                    semDados ? `${vagasTotais} Vagas` : `${vagasTotais - vagasOcupadas}/${vagasTotais} Vagas livres`,
                   ]}
                   onPress={() => router.push(rotaDoLocalParceiro(local.id))}
                 >
-                  <IndicadorOcupacao ocupadas={vagasOcupadas} total={vagasTotais} porcentagemLivre />
+                  <IndicadorOcupacao ocupadas={vagasOcupadas} total={vagasTotais} porcentagemLivre semDados={semDados} />
                 </CartaoDetalhes>
               </View>
             );

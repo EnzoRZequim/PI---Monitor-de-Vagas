@@ -44,9 +44,11 @@ export function CartaoBloco({ nome, vagas, onRemover, ativo = false, onChangeAti
           </Pressable>
         )}
         {onChangeAtivo && <Interruptor ativo={ativo} onChange={onChangeAtivo} rotulo={`Ativar ${nome}`} />}
-        <Pressable onPress={onRemover} accessibilityRole="button" accessibilityLabel={`Remover ${nome}`} hitSlop={8}>
-          <Feather name="x" size={22} color={cores.perigo} />
-        </Pressable>
+        {onRemover && (
+          <Pressable onPress={onRemover} accessibilityRole="button" accessibilityLabel={`Remover ${nome}`} hitSlop={8}>
+            <Feather name="x" size={22} color={cores.perigo} />
+          </Pressable>
+        )}
       </View>
     </CaixaGradiente>
   );

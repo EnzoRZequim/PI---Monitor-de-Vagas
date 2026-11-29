@@ -31,6 +31,8 @@ type Props<T> = {
   tituloEsquerda?: boolean;
   // Só no celular: lista com altura máxima e barra de rolagem própria (tela de blocos do Figma)
   listaRolavel?: { alturaMaxima: number; espacoItens: number; espacoBarra: number };
+  // Texto da lista quando não há nenhum item (ex.: carregando, servidor fora do ar, nada cadastrado)
+  mensagemVazia?: string;
 };
 
 // Layout compartilhado pelas telas de parceiros, campi e blocos. No celular, `colunas` é ignorado:
@@ -47,6 +49,7 @@ export function TelaLista<T>({
   colunas = 2,
   tituloEsquerda = false,
   listaRolavel,
+  mensagemVazia,
 }: Props<T>) {
   const [busca, setBusca] = useState('');
   const telaPequena = useTelaPequena();
@@ -70,7 +73,7 @@ export function TelaLista<T>({
     />
   );
   const vazio = (
-    <Text style={[styles.vazio, telaPequena && celular.vazio]}>{`Nenhum resultado para "${busca}".`}</Text>
+    <Text style={[styles.vazio, telaPequena && celular.vazio]}>{itens.length === 0 && mensagemVazia ? mensagemVazia : `Nenhum resultado para "${busca}".`}</Text>
   );
 
   // Celular: título, busca e "Voltar" ficam fixos e só a lista rola entre eles

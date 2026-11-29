@@ -19,6 +19,7 @@ import {
   type ResumoMapaDoBackend,
   type VagaDoBackend,
 } from '@/dados/api';
+import { criarComIdLivre } from '@/dados/identificadores';
 import { useTelaPequena } from '@/hooks/useTelaPequena';
 import { cores, espaco, fontes, gradientes, mapa as coresMapa, ocupacao, raio, tipografia } from '@/theme';
 
@@ -48,7 +49,7 @@ export function EditorMapas({ mapas, aoAtualizarMapas }: Props) {
   const [mensagem, setMensagem] = useState('');
   const [confirmacao, setConfirmacao] = useState<Confirmacao | null>(null);
 
-  // O ID do mapa novo não é digitado: vem do backend (auto-incremento)
+  // O ID do mapa novo não é digitado: nasce do nome
   const [novoNome, setNovoNome] = useState('');
   const [novaImagem, setNovaImagem] = useState<FotoEscolhida | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -123,7 +124,12 @@ export function EditorMapas({ mapas, aoAtualizarMapas }: Props) {
     confirmarDescarte(async () => {
       setOcupado(true);
       try {
-        const criado = await criarMapa(nome, novaImagem);
+        // O backend exige o ID: ele nasce do nome (bloco-a, bloco-a-2...) e se refaz se já existir
+        const criado = await criarComIdLivre(
+          nome,
+          mapas.map((item) => item.ID),
+          (id) => criarMapa(id, nome, novaImagem),
+        );
         abrirMapa(criado);
         setMensagem(`Mapa "${criado.Nome}" criado.`);
         setNovoNome('');

@@ -11,9 +11,15 @@ import { DialogoConfirmacao } from '@/components/base/DialogoConfirmacao';
 import { LinkAcao } from '@/components/botoes/LinkAcao';
 import { ListaRolavel } from '@/components/base/ListaRolavel';
 import { TelaParceiro } from '@/components/telas/TelaParceiro';
-import { novoId, parceiroLogado, salvarLocal, type BlocoParceiro, type LocalParceiro } from '@/dados/areaParceiro';
+import {
+  mapaDoBlocoDoLocal,
+  novoId,
+  salvarLocal,
+  useLocaisParceiro,
+  type BlocoParceiro,
+  type LocalParceiro,
+} from '@/dados/areaParceiro';
 import { ocupacaoDoBloco, useOcupacaoAoVivo, useOcupacaoReal } from '@/dados/ocupacaoAoVivo';
-import { blocosDoCampus, buscarCampus, mapaDoBloco } from '@/dados/parceiros';
 import { useTelaPequena } from '@/hooks/useTelaPequena';
 import { voltar } from '@/rotas';
 import { cores, espaco, fontes, tipografia } from '@/theme';
@@ -27,18 +33,20 @@ export function FormularioLocal({ local }: { local?: LocalParceiro }) {
   const [endereco, setEndereco] = useState(local?.endereco ?? '');
   const [blocos, setBlocos] = useState<BlocoParceiro[]>(local?.blocos ?? []);
   const [novoBloco, setNovoBloco] = useState<NovoBloco | null>(null);
+  // ID fixo desde a abertura: o local pode ser salvo antes do "Enviar" (ao abrir o mapa de um bloco)
+  const [idLocal] = useState(() => local?.id ?? novoId('local'));
 
-  // Mesmo campus das listas públicas (o local tem o mesmo id): é dele que vem a ocupação analisada
-  // pela IA. Enquanto o formulário está aberto, busca a ocupação real como as listas fazem.
-  const campus = buscarCampus(parceiroLogado, local?.id);
+  // O vínculo com o mapa é feito fora deste formulário (Mapas e IA), então vale o que está gravado
+  const mapaDe = (bloco: BlocoParceiro) => mapaDoBlocoDoLocal(idLocal, bloco.id) ?? bloco.mapaId;
+
+  // Enquanto o formulário está aberto, busca no backend as vagas dos mapas dos blocos, como as listas fazem
   useOcupacaoAoVivo();
-  useOcupacaoReal(blocosDoCampus(campus));
+  useLocaisParceiro();
+  useOcupacaoReal(blocos.map((bloco) => ({ mapaId: mapaDe(bloco) })));
 
-  // Total de vagas do bloco: o da análise da IA (o mesmo das caixinhas) quando o bloco tem mapa
-  // analisado; senão, o do cadastro. Blocos novos, ainda não salvos, ficam com o do cadastro.
+  // Total de vagas do bloco: o do mapa do backend quando o bloco tem mapa; senão, o do cadastro
   function vagasDoBloco(bloco: BlocoParceiro) {
-    const publico = campus?.blocos.find((b) => b.id === bloco.id);
-    return campus && publico ? ocupacaoDoBloco(campus.id, publico).vagasTotais : bloco.vagasTotais;
+    return ocupacaoDoBloco({ ...bloco, mapaId: mapaDe(bloco) }).vagasTotais;
   }
 
   // Erro do bloco em criação, mostrado logo abaixo dele
@@ -75,7 +83,7 @@ export function FormularioLocal({ local }: { local?: LocalParceiro }) {
     if (!novoBloco.vagas) return setErroBloco('Informe o número de vagas do bloco.');
     if (!Number.isInteger(vagas) || vagas <= 0) return setErroBloco('O bloco precisa ter ao menos 1 vaga.');
 
-    setBlocos([...blocos, { id: novoId('bloco'), nome: nomeBloco, vagasOcupadas: 0, vagasTotais: vagas, ativo: true }]);
+    setBlocos([...blocos, { id: novoId('bloco'), nome: nomeBloco, vagasTotais: vagas, ativo: true }]);
     cancelarNovoBloco();
     setErro('');
   }
@@ -89,18 +97,38 @@ export function FormularioLocal({ local }: { local?: LocalParceiro }) {
     setRemovendo(null);
   }
 
-  function enviar() {
-    if (!nome.trim()) return setErro('Informe o nome do local.');
-    if (!endereco.trim()) return setErro('Informe o endereço do local.');
-    if (blocos.length === 0) return setErro('Adicione ao menos um bloco monitorado.');
+  // Grava o local como está no formulário. Devolve false (e mostra o motivo) se faltar algo.
+  function salvar() {
+    let problema = '';
+    if (!nome.trim()) problema = 'Informe o nome do local.';
+    else if (!endereco.trim()) problema = 'Informe o endereço do local.';
+    else if (blocos.length === 0) problema = 'Adicione ao menos um bloco monitorado.';
+    setErro(problema);
+    if (problema) return false;
 
     salvarLocal({
-      ...(local ?? { id: novoId('local'), camerasAtivas: 0, camerasTotais: 0 }),
+      id: idLocal,
       nome: nome.trim(),
       endereco: endereco.trim(),
-      blocos,
+      blocos: blocos.map((bloco) => ({ ...bloco, mapaId: mapaDe(bloco) })),
     });
-    voltarParaLocais();
+    return true;
+  }
+
+  function enviar() {
+    if (salvar()) voltarParaLocais();
+  }
+
+  // Abre Mapas e IA para o bloco. O local é salvo antes, para o vínculo do bloco com o mapa (feito ao
+  // cadastrar a câmera ou analisar uma foto) ter onde ficar. Bloco sem mapa abre em Câmeras; com mapa,
+  // no Monitor de vagas. O formulário fica embaixo na pilha de telas e volta como estava pelo "Voltar".
+  function abrirMapa(bloco: BlocoParceiro) {
+    if (!salvar()) return;
+    const mapa = mapaDe(bloco);
+    router.push({
+      pathname: '/area-parceiro/mapas',
+      params: { aba: mapa ? 'monitor' : 'cameras', mapa: mapa ?? '', bloco: bloco.nome, local: idLocal, blocoId: bloco.id },
+    });
   }
 
   const cartoesBlocos = blocos.map((bloco) => (
@@ -111,21 +139,7 @@ export function FormularioLocal({ local }: { local?: LocalParceiro }) {
       ativo={bloco.ativo}
       onChangeAtivo={(ativo) => alterarBloco(bloco.id, { ativo })}
       onRemover={() => setRemovendo(bloco)}
-      // Abre Mapas e IA na aba Monitor de vagas, já no mapa do bloco se ele tiver um. A análise feita
-      // lá liga o bloco ao mapa e atualiza os cartões. O formulário fica embaixo na pilha de telas e
-      // volta como estava pelo "Voltar"
-      onMapa={() =>
-        router.push({
-          pathname: '/area-parceiro/mapas',
-          params: {
-            aba: 'monitor',
-            mapa: mapaDoBloco(local?.id, bloco.id) ?? bloco.mapaId ?? '',
-            bloco: bloco.nome,
-            local: local?.id ?? '',
-            blocoId: bloco.id,
-          },
-        })
-      }
+      onMapa={() => abrirMapa(bloco)}
     />
   ));
 

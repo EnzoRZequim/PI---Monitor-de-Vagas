@@ -22,11 +22,13 @@ type Props = {
   ocupadas: ReadonlySet<string>;
   // Rota usada pelo "Voltar" quando não há histórico (ex.: a página foi aberta direto pela URL)
   voltarPara: Href;
+  // Sem ocupação ainda (ex.: "Aguardando câmera"): o texto aparece no lugar da legenda e as vagas ficam neutras
+  semOcupacao?: string;
 };
 
 // Mapa de vagas de um bloco. No celular segue o frame "Bloco A (mapa)" do Figma: título, mapa e
 // "Voltar". No desktop usa o mesmo cabeçalho das telas de lista, com o mapa ocupando o resto da janela.
-export function TelaMapa({ titulo, subtitulo, planta, ocupadas, voltarPara }: Props) {
+export function TelaMapa({ titulo, subtitulo, planta, ocupadas, voltarPara, semOcupacao }: Props) {
   const telaPequena = useTelaPequena();
   const insets = useSafeAreaInsets();
 
@@ -35,15 +37,23 @@ export function TelaMapa({ titulo, subtitulo, planta, ocupadas, voltarPara }: Pr
   const preferenciais = planta.Vagas.filter((vaga) => vaga.Tipo === 'preferencial');
   const preferenciaisLivres = preferenciais.filter((vaga) => !ocupadas.has(vaga.ID)).length;
 
-  const descricao =
-    `${titulo}, ${subtitulo}: ${total - ocupadasNoBloco} de ${total} vagas livres e ${ocupadasNoBloco} ocupadas. ` +
-    `${preferenciaisLivres} de ${preferenciais.length} vagas preferenciais livres.`;
+  const descricao = semOcupacao
+    ? `${titulo}, ${subtitulo}: ${total} vagas. ${semOcupacao}.`
+    : `${titulo}, ${subtitulo}: ${total - ocupadasNoBloco} de ${total} vagas livres e ${ocupadasNoBloco} ocupadas.` +
+      (preferenciais.length > 0 ? ` ${preferenciaisLivres} de ${preferenciais.length} vagas preferenciais livres.` : '');
 
   const tituloAba = <Stack.Screen options={{ title: `${titulo} | Vaga Livre` }} />;
-  const legenda = (
-    <LegendaMapa livres={total - ocupadasNoBloco} ocupadas={ocupadasNoBloco} preferenciaisLivres={preferenciaisLivres} />
+  // O backend não tem vagas preferenciais: o item só aparece se a planta as trouxer
+  const legenda = semOcupacao ? (
+    <Text style={styles.semOcupacao}>{`${total} vagas · ${semOcupacao}`}</Text>
+  ) : (
+    <LegendaMapa
+      livres={total - ocupadasNoBloco}
+      ocupadas={ocupadasNoBloco}
+      preferenciaisLivres={preferenciais.length > 0 ? preferenciaisLivres : undefined}
+    />
   );
-  const mapa = <MapaVagas planta={planta} ocupadas={ocupadas} descricao={descricao} />;
+  const mapa = <MapaVagas planta={planta} ocupadas={ocupadas} descricao={descricao} semOcupacao={Boolean(semOcupacao)} />;
   const botaoVoltar = <BotaoIcone titulo="Voltar" icone="rotate-ccw" onPress={() => voltar(voltarPara)} />;
 
   if (telaPequena) {
@@ -105,6 +115,11 @@ const styles = StyleSheet.create({
   tela: {
     flex: 1,
     backgroundColor: cores.fundo,
+  },
+  semOcupacao: {
+    ...tipografia.corpo,
+    fontFamily: fontes.inter.medio,
+    color: cores.textoSuave,
   },
 });
 

@@ -1,9 +1,21 @@
-import { useSyncExternalStore } from 'react';
+import { useMemo } from 'react';
 
-import { buscarParceiro, type Bloco, type Ocupacao } from '@/dados/parceiros';
+import type { CameraComStatus } from '@/dados/cameras';
+import { ocupacaoDoBloco, somarOcupacoes } from '@/dados/ocupacaoAoVivo';
+import {
+  buscarParceiro,
+  listarParceiros,
+  mapaDoBloco,
+  substituirCampi,
+  useParceiros,
+  vincularMapaAoBloco,
+  type Bloco,
+  type Ocupacao,
+  type Parceiro,
+} from '@/dados/parceiros';
 
-// Dados provisórios até a integração com a API do backend: as alterações feitas na área do parceiro
-// ficam só na memória e somem ao recarregar a página
+// Locais e blocos do parceiro: são os mesmos do catálogo das telas públicas (dados/parceiros.ts),
+// gravados no próprio aparelho. O backend não guarda essa estrutura; a ocupação e as câmeras vêm dele.
 export type BlocoParceiro = Bloco & {
   // Bloco desligado não entra na contagem de vagas monitoradas
   ativo: boolean;
@@ -13,53 +25,42 @@ export type LocalParceiro = {
   id: string;
   nome: string;
   endereco: string;
-  camerasAtivas: number;
-  camerasTotais: number;
   blocos: BlocoParceiro[];
 };
 
 // Sem autenticação ainda: a área do parceiro sempre abre como o IMT
 export const parceiroLogado = buscarParceiro('imt')!;
 
-const DETALHES: Record<string, Pick<LocalParceiro, 'endereco' | 'camerasAtivas' | 'camerasTotais'>> = {
-  'sao-caetano': { endereco: 'Praça Mauá, 1', camerasAtivas: 12, camerasTotais: 12 },
-  'sao-paulo': { endereco: 'Rua Pedro de Toledo, 1071', camerasAtivas: 8, camerasTotais: 8 },
-};
-
-let locais: LocalParceiro[] = parceiroLogado.campi.map((campus) => ({
-  id: campus.id,
-  nome: campus.nome,
-  ...(DETALHES[campus.id] ?? { endereco: '', camerasAtivas: 0, camerasTotais: 0 }),
-  blocos: campus.blocos.map((bloco) => ({ ...bloco, ativo: true })),
-}));
-
-const ouvintes = new Set<() => void>();
-
-function inscrever(ouvinte: () => void) {
-  ouvintes.add(ouvinte);
-  return () => {
-    ouvintes.delete(ouvinte);
-  };
+function locaisDe(lista: readonly Parceiro[]): LocalParceiro[] {
+  const campi = lista.find((p) => p.id === parceiroLogado.id)?.campi ?? [];
+  return campi.map((campus) => ({
+    id: campus.id,
+    nome: campus.nome,
+    endereco: campus.endereco ?? '',
+    blocos: campus.blocos.map((bloco) => ({ ...bloco, ativo: bloco.ativo !== false })),
+  }));
 }
 
-function definir(novos: LocalParceiro[]) {
-  locais = novos;
-  ouvintes.forEach((ouvinte) => ouvinte());
-}
+const locaisAtuais = () => locaisDe(listarParceiros());
 
 // Re-renderiza a tela quando um local é criado, editado ou removido
 export function useLocaisParceiro() {
-  return useSyncExternalStore(inscrever, () => locais);
+  const lista = useParceiros();
+  return useMemo(() => locaisDe(lista), [lista]);
 }
 
 // Cria o local ou substitui o que tiver o mesmo id
 export function salvarLocal(local: LocalParceiro) {
+  const locais = locaisAtuais();
   const existe = locais.some((l) => l.id === local.id);
-  definir(existe ? locais.map((l) => (l.id === local.id ? local : l)) : [...locais, local]);
+  substituirCampi(parceiroLogado.id, existe ? locais.map((l) => (l.id === local.id ? local : l)) : [...locais, local]);
 }
 
 export function removerLocal(id: string) {
-  definir(locais.filter((l) => l.id !== id));
+  substituirCampi(
+    parceiroLogado.id,
+    locaisAtuais().filter((l) => l.id !== id),
+  );
 }
 
 export function novoId(prefixo: string) {
@@ -70,30 +71,44 @@ export function porcentagem(parte: number, total: number) {
   return total > 0 ? Math.round((parte / total) * 100) : 0;
 }
 
-// Soma só os blocos ativos
-export function ocupacaoDoLocal(local: LocalParceiro): Ocupacao {
-  return local.blocos
-    .filter((bloco) => bloco.ativo)
-    .reduce(
-      (total, bloco) => ({
-        vagasOcupadas: total.vagasOcupadas + bloco.vagasOcupadas,
-        vagasTotais: total.vagasTotais + bloco.vagasTotais,
-      }),
-      { vagasOcupadas: 0, vagasTotais: 0 },
-    );
-}
+// Soma só os blocos ativos que já têm análise da IA
+export const ocupacaoDoLocal = (local: LocalParceiro): Ocupacao => somarOcupacoes(local.blocos.filter((bloco) => bloco.ativo));
 
-// Números dos cartões do painel
-export function resumoDosLocais(lista: LocalParceiro[]) {
-  const ocupacoes = lista.map(ocupacaoDoLocal);
-  const somar = (valores: number[]) => valores.reduce((total, valor) => total + valor, 0);
+// Números dos cartões do painel. As câmeras são as do backend: "ativas" são as que estão ao vivo agora.
+export function resumoDosLocais(lista: LocalParceiro[], cameras: readonly CameraComStatus[] | null) {
+  const blocosAtivos = lista.flatMap((local) => local.blocos.filter((bloco) => bloco.ativo));
 
   return {
     locaisAtivos: lista.filter((local) => local.blocos.some((bloco) => bloco.ativo)).length,
-    blocosAtivos: somar(lista.map((local) => local.blocos.filter((bloco) => bloco.ativo).length)),
-    vagasOcupadas: somar(ocupacoes.map((o) => o.vagasOcupadas)),
-    vagasTotais: somar(ocupacoes.map((o) => o.vagasTotais)),
-    camerasAtivas: somar(lista.map((local) => local.camerasAtivas)),
-    camerasTotais: somar(lista.map((local) => local.camerasTotais)),
+    blocosAtivos: blocosAtivos.length,
+    // Todas as vagas dos blocos ativos, com ou sem análise
+    vagasMonitoradas: blocosAtivos.reduce((total, bloco) => total + ocupacaoDoBloco(bloco).vagasTotais, 0),
+    // Só dos blocos com análise
+    ocupacao: somarOcupacoes(blocosAtivos),
+    camerasAtivas: cameras?.filter((camera) => camera.Status === 'RODANDO').length ?? null,
+    camerasTotais: cameras?.length ?? null,
   };
+}
+
+// ===== Vínculo entre bloco e mapa do backend =====
+// O bloco de um local recebe a ocupação e as câmeras do mapa a que está ligado.
+
+// Mapa ligado ao bloco do local, se houver
+export const mapaDoBlocoDoLocal = (localId: string | undefined, blocoId: string | undefined) => mapaDoBloco(localId, blocoId);
+
+// Liga o bloco ao mapa (vale para a área do parceiro e para as telas públicas, que usam o mesmo catálogo)
+export function vincularMapaAoBlocoDoLocal(localId: string | undefined, blocoId: string | undefined, mapaId: string) {
+  vincularMapaAoBloco(localId, blocoId, mapaId);
+}
+
+// Mapas já ligados a blocos da área do parceiro, menos o bloco informado (um mapa não serve a dois blocos)
+export function mapasDeOutrosBlocos(localId: string | undefined, blocoId: string | undefined) {
+  const usados = new Set<string>();
+  for (const local of locaisAtuais()) {
+    for (const bloco of local.blocos) {
+      if (local.id === localId && bloco.id === blocoId) continue;
+      if (bloco.mapaId) usados.add(bloco.mapaId);
+    }
+  }
+  return usados;
 }
