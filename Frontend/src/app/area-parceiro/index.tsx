@@ -1,10 +1,12 @@
 import { router } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { CartaoDado } from '@/components/cartoes/CartaoDado';
 import { CartaoDetalhes } from '@/components/cartoes/CartaoDetalhes';
 import { IndicadorOcupacao } from '@/components/cartoes/IndicadorOcupacao';
 import { LinkAcao } from '@/components/botoes/LinkAcao';
+import { Botao } from '@/components/botoes/Botao';
 import { TelaParceiro } from '@/components/telas/TelaParceiro';
 import {
   ocupacaoDoLocal,
@@ -14,13 +16,26 @@ import {
   useLocaisParceiro,
 } from '@/dados/areaParceiro';
 import { useTelaPequena } from '@/hooks/useTelaPequena';
-import { rotaDoLocalParceiro } from '@/rotas';
+import { abrirPainelIA, rotaDoLocalParceiro } from '@/rotas';
 import { cores, espaco, tipografia } from '@/theme';
 
 // Painel inicial da área do parceiro ("Dashboard" no Figma)
 export default function TelaPainelParceiro() {
   const locais = useLocaisParceiro();
   const telaPequena = useTelaPequena();
+  const [erroPainelIA, setErroPainelIA] = useState('');
+
+async function acessarPainelIA() {
+  setErroPainelIA('');
+
+  try {
+    await abrirPainelIA();
+  } catch {
+    setErroPainelIA(
+      'Não foi possível abrir o painel de IA.'
+    );
+  }
+}
   const resumo = resumoDosLocais(locais);
   const percentualCameras = porcentagem(resumo.camerasAtivas, resumo.camerasTotais);
 
@@ -65,9 +80,33 @@ export default function TelaPainelParceiro() {
       </View>
       {divisor}
 
-      <View style={[styles.secao, telaPequena && celular.secao]}>
-        <Text style={styles.tituloSecao}>Seus locais</Text>
-        <LinkAcao titulo="+ adicionar local" onPress={() => router.push('/area-parceiro/locais/novo')} />
+      {Platform.OS === 'web' && (
+  <View style={styles.painelIA}>
+    <Text style={styles.tituloSecao}>
+      Gerenciamento por IA
+    </Text>
+
+    <Text style={styles.descricaoIA}>
+      Configure mapas e monitore a ocupação das vagas
+      com inteligência artificial.
+    </Text>
+
+    <View style={styles.botaoIA}>
+      <Botao
+        titulo="Acessar painel de IA"
+        onPress={acessarPainelIA}
+      />
+    </View>
+
+    {erroPainelIA ? (
+      <Text accessibilityRole="alert" style={styles.erroIA}>
+        {erroPainelIA}
+      </Text>
+    ) : null}
+  </View>
+)}
+
+<View style={[styles.secao, telaPequena && celular.secao]}>
       </View>
 
       {locais.length > 0 ? (
@@ -136,6 +175,27 @@ const styles = StyleSheet.create({
     ...tipografia.corpo,
     color: cores.textoSuave,
   },
+  painelIA: {
+  backgroundColor: cores.fundo,
+  borderWidth: 1,
+  borderColor: cores.primaria,
+  borderRadius: 15,
+  padding: espaco[6],
+  gap: espaco[3],
+  marginBottom: espaco[12],
+},
+descricaoIA: {
+  ...tipografia.corpo,
+  color: cores.textoSuave,
+},
+botaoIA: {
+  alignSelf: 'flex-start',
+  marginTop: espaco[2],
+},
+erroIA: {
+  ...tipografia.pequeno,
+  color: cores.perigo,
+},
 });
 
 // Valores do Figma ("Dashboard", 393px)
