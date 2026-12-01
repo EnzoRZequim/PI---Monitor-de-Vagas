@@ -21,6 +21,9 @@ import "./App.css";
 import "./temaPainel.css";
 
 const ID_VALIDO = /^[a-zA-Z0-9-]+$/;
+const URL_FRONTEND =
+  import.meta.env.VITE_FRONTEND_URL ||
+  "http://localhost:8081/area-parceiro";
 
 type Aba = "editor" | "monitor" | "monitor-video";
 type TipoMensagem = "sucesso" | "erro" | "info";
@@ -57,7 +60,7 @@ export default function App() {
   const [chaveArquivo, setChaveArquivo] = useState(0);
   const [ocupado, setOcupado] = useState(false);
 
-  const iniciarDesenhoRef = useRef<() => void>(() => {});
+  const iniciarDesenhoRef = useRef<() => void>(() => { });
 
   const processando =
     ocupado || criandoVagasIA || salvando || carregandoMapa;
@@ -130,6 +133,12 @@ export default function App() {
       !alterado ||
       window.confirm("Descartar alterações não salvas?")
     );
+  }
+
+  function voltarAoFrontend() {
+    if (processando) return;
+
+    window.location.assign(URL_FRONTEND);
   }
 
   function abrirMapa(dados: Mapa) {
@@ -282,7 +291,7 @@ export default function App() {
 
       mostrarMensagem(
         `${novasVagas.length} vaga(s) detectada(s). ` +
-          'Revise os resultados e clique em "Salvar vagas".',
+        'Revise os resultados e clique em "Salvar vagas".',
         "sucesso"
       );
     } catch (erro) {
@@ -341,11 +350,11 @@ export default function App() {
       atual.map((vaga) =>
         vaga.ID === id
           ? {
-              ...vaga,
-              Pontos: vaga.Pontos.map((p, i) =>
-                i === indice ? ponto : p
-              )
-            }
+            ...vaga,
+            Pontos: vaga.Pontos.map((p, i) =>
+              i === indice ? ponto : p
+            )
+          }
           : vaga
       )
     );
@@ -461,6 +470,14 @@ export default function App() {
               />
               Painel administrativo
             </span>
+            <button
+              type="button"
+              className="botao-voltar-frontend"
+              onClick={voltarAoFrontend}
+              disabled={processando}
+            >
+              ← Voltar ao Vaga Livre
+            </button>
           </div>
         </div>
       </header>

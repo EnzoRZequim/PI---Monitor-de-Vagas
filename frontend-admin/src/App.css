@@ -1238,3 +1238,49 @@
     grid-column: 1 / -1;
   }
 }
+
+/* ==========================================
+   NAVEGAÇÃO ENTRE FRONTENDS
+   ========================================== */
+
+.vaga-livre-admin .cabecalho-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.vaga-livre-admin .botao-voltar-frontend {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid var(--cor-primaria, #1356ab);
+  border-radius: 9px;
+  background: var(--cor-superficie, #fefefe);
+  color: var(--cor-primaria, #1356ab);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    color 0.2s ease;
+}
+
+.vaga-livre-admin .botao-voltar-frontend:hover:not(:disabled) {
+  background: var(--cor-primaria, #1356ab);
+  color: #ffffff;
+}
+
+.vaga-livre-admin .botao-voltar-frontend:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+  .vaga-livre-admin .cabecalho-status {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
