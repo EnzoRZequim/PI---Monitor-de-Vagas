@@ -140,6 +140,24 @@ conexao.exec(`
         ON cameras(mapa_id);
     `);
 
+    // Migracao: login escolhido pelo parceiro na solicitacao. Fica fora do CREATE TABLE
+    // porque bancos ja criados precisam receber a coluna por ALTER TABLE.
+    const migracaoLogin = "2026-12-login-solicitacoes-parceria";
+    if (!conexao.prepare("SELECT id FROM migracoes WHERE id = ?").get(migracaoLogin)) {
+      const colunaExiste = conexao.prepare(
+        "SELECT 1 FROM pragma_table_info('solicitacoes_parceria') WHERE name = 'login'"
+      ).get();
+      if (!colunaExiste) {
+        // Sem NOT NULL: solicitacoes antigas nao tem login; a API exige o campo nas novas
+        conexao.exec("ALTER TABLE solicitacoes_parceria ADD COLUMN login TEXT COLLATE NOCASE;");
+      }
+      conexao.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_solicitacoes_login
+          ON solicitacoes_parceria(login) WHERE login IS NOT NULL;
+      `);
+      conexao.prepare("INSERT INTO migracoes (id) VALUES (?)").run(migracaoLogin);
+    }
+
     conexao.exec("COMMIT;");
   } catch (erro) {
     try {
