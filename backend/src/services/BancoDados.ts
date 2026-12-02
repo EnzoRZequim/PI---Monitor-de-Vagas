@@ -1,3 +1,4 @@
+
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR } from "../config/paths";
@@ -9,18 +10,35 @@ export function abrirBanco(): DatabaseSync {
   if (banco) return banco;
 
   const caminho = join(DATA_DIR, "vaga-livre.sqlite");
+
   mkdirSync(DATA_DIR, { recursive: true });
+
   const conexao = new DatabaseSync(caminho);
+
   try {
+    // Configuracoes da conexao
     conexao.exec(`
       PRAGMA busy_timeout = 3000;
+      PRAGMA foreign_keys = ON;
+    `);
 
-      CREATE TABLE IF NOT EXISTS administradores (
-        id INTEGER PRIMARY KEY,
-        usuario TEXT NOT NULL UNIQUE,
-        senha_hash TEXT NOT NULL
-      ) STRICT;
+    conexao.exec("BEGIN IMMEDIATE;");
 
+conexao.exec(`
+  -- Controle de migracoes executadas
+  CREATE TABLE IF NOT EXISTS migracoes (
+    id TEXT PRIMARY KEY NOT NULL,
+    executada_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) STRICT;
+
+  -- Tabela existente de administradores
+  CREATE TABLE IF NOT EXISTS administradores (
+    id INTEGER PRIMARY KEY,
+    usuario TEXT NOT NULL UNIQUE,
+    senha_hash TEXT NOT NULL
+  ) STRICT;
+
+      -- Tabela existente de solicitacoes de parceria
       CREATE TABLE IF NOT EXISTS solicitacoes_parceria (
         id INTEGER PRIMARY KEY,
         nome TEXT NOT NULL,
@@ -30,15 +48,112 @@ export function abrirBanco(): DatabaseSync {
         nome_contato TEXT NOT NULL,
         telefone TEXT NOT NULL,
         endereco TEXT NOT NULL,
-        possui_cameras INTEGER NOT NULL CHECK (possui_cameras IN (0, 1)),
+        possui_cameras INTEGER NOT NULL
+          CHECK (possui_cameras IN (0, 1)),
         status TEXT NOT NULL DEFAULT 'pendente',
         criada_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
       ) STRICT;
+
+      -- Parceiros cadastrados na plataforma
+      CREATE TABLE IF NOT EXISTS parceiros (
+        id INTEGER PRIMARY KEY,
+        nome TEXT NOT NULL,
+        cnpj TEXT NOT NULL UNIQUE,
+        email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+        senha_hash TEXT NOT NULL,
+        nome_contato TEXT NOT NULL,
+        telefone TEXT NOT NULL,
+        endereco TEXT NOT NULL,
+        possui_cameras INTEGER NOT NULL DEFAULT 0
+          CHECK (possui_cameras IN (0, 1)),
+        ativo INTEGER NOT NULL DEFAULT 1
+          CHECK (ativo IN (0, 1)),
+        criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      ) STRICT;
+
+      -- Estacionamentos pertencentes aos parceiros
+      CREATE TABLE IF NOT EXISTS estacionamentos (
+        id TEXT PRIMARY KEY NOT NULL,
+        parceiro_id INTEGER NOT NULL,
+        nome TEXT NOT NULL,
+        endereco TEXT NOT NULL,
+        criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+        FOREIGN KEY (parceiro_id)
+          REFERENCES parceiros(id)
+          ON DELETE RESTRICT
+      ) STRICT;
+
+      -- Blocos pertencentes aos estacionamentos
+      CREATE TABLE IF NOT EXISTS blocos (
+        id TEXT PRIMARY KEY NOT NULL,
+        estacionamento_id TEXT NOT NULL,
+        nome TEXT NOT NULL,
+        mapa_id TEXT UNIQUE,
+        ativo INTEGER NOT NULL DEFAULT 1
+          CHECK (ativo IN (0, 1)),
+        criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+        FOREIGN KEY (estacionamento_id)
+          REFERENCES estacionamentos(id)
+          ON DELETE RESTRICT
+      ) STRICT;
+
+      -- Configuracoes persistentes das cameras
+      CREATE TABLE IF NOT EXISTS cameras (
+        id TEXT PRIMARY KEY NOT NULL,
+        bloco_id TEXT,
+        nome TEXT NOT NULL,
+        mapa_id TEXT NOT NULL,
+        url TEXT NOT NULL,
+
+        intervalo_segundos INTEGER NOT NULL DEFAULT 5
+          CHECK (intervalo_segundos BETWEEN 1 AND 60),
+
+        usar_mascara INTEGER NOT NULL DEFAULT 0
+          CHECK (usar_mascara IN (0, 1)),
+
+        otimizar_movimento INTEGER NOT NULL DEFAULT 0
+          CHECK (otimizar_movimento IN (0, 1)),
+
+        ativa INTEGER NOT NULL DEFAULT 0
+          CHECK (ativa IN (0, 1)),
+
+        criada_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+        FOREIGN KEY (bloco_id)
+          REFERENCES blocos(id)
+          ON DELETE RESTRICT
+      ) STRICT;
+
+      -- Indices para consultas por relacionamento
+      CREATE INDEX IF NOT EXISTS idx_estacionamentos_parceiro
+        ON estacionamentos(parceiro_id);
+
+      CREATE INDEX IF NOT EXISTS idx_blocos_estacionamento
+        ON blocos(estacionamento_id);
+
+      CREATE INDEX IF NOT EXISTS idx_cameras_bloco
+        ON cameras(bloco_id);
+
+      CREATE INDEX IF NOT EXISTS idx_cameras_mapa
+        ON cameras(mapa_id);
     `);
+
+    conexao.exec("COMMIT;");
   } catch (erro) {
+    try {
+      conexao.exec("ROLLBACK;");
+    } catch {
+      // Nenhuma transacao ativa.
+    }
+
     conexao.close();
+
     throw erro;
   }
+
   banco = conexao;
+
   return conexao;
 }
