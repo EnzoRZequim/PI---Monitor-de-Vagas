@@ -8,6 +8,7 @@ import { IndicadorOcupacao } from '@/components/cartoes/IndicadorOcupacao';
 import { LinkAcao } from '@/components/botoes/LinkAcao';
 import { Botao } from '@/components/botoes/Botao';
 import { TelaParceiro } from '@/components/telas/TelaParceiro';
+
 import {
   ocupacaoDoLocal,
   parceiroLogado,
@@ -15,33 +16,60 @@ import {
   resumoDosLocais,
   useLocaisParceiro,
 } from '@/dados/areaParceiro';
+
+import { useCameras } from '@/dados/camerasAoVivo';
+
+import {
+  SEM_CONEXAO,
+  useOcupacaoAoVivo,
+  useOcupacaoReal,
+} from '@/dados/ocupacaoAoVivo';
+
 import { useTelaPequena } from '@/hooks/useTelaPequena';
 import { abrirPainelIA, rotaDoLocalParceiro } from '@/rotas';
 import { cores, espaco, tipografia } from '@/theme';
 
-// Painel inicial da área do parceiro ("Dashboard" no Figma)
+// Painel inicial da área do parceiro
 export default function TelaPainelParceiro() {
   const locais = useLocaisParceiro();
   const telaPequena = useTelaPequena();
+
   const [erroPainelIA, setErroPainelIA] = useState('');
 
-async function acessarPainelIA() {
-  setErroPainelIA('');
+  // Ocupação e câmeras reais do backend
+  useOcupacaoAoVivo();
+  useOcupacaoReal(locais.flatMap((local) => local.blocos));
 
-  try {
-    await abrirPainelIA();
-  } catch {
-    setErroPainelIA(
-      'Não foi possível abrir o painel de IA.'
-    );
+  const { cameras } = useCameras();
+  const resumo = resumoDosLocais(locais, cameras);
+  const { ocupacao } = resumo;
+
+  const semCameras =
+    resumo.camerasAtivas === null ||
+    resumo.camerasTotais === null;
+
+  // Acesso ao painel administrativo externo
+  async function acessarPainelIA() {
+    setErroPainelIA('');
+
+    try {
+      await abrirPainelIA();
+    } catch {
+      setErroPainelIA(
+        'Não foi possível abrir o painel de IA.'
+      );
+    }
   }
-}
-  const resumo = resumoDosLocais(locais);
-  const percentualCameras = porcentagem(resumo.camerasAtivas, resumo.camerasTotais);
 
-  // No desktop os quatro cartões dividem a linha; no celular ficam dois por linha, como no Figma
-  const estiloDado = telaPequena ? undefined : styles.dado;
-  const divisor = telaPequena && <View style={celular.divisor} />;
+  // No desktop os quatro cartões dividem a linha;
+  // no celular ficam dois por linha.
+  const estiloDado = telaPequena
+    ? undefined
+    : styles.dado;
+
+  const divisor = telaPequena && (
+    <View style={celular.divisor} />
+  );
 
   return (
     <TelaParceiro
@@ -52,86 +80,156 @@ async function acessarPainelIA() {
       espacoTitulo={ESPACO_SECOES_CELULAR}
     >
       {divisor}
+
       <View style={[styles.dados, telaPequena && celular.dados]}>
         <CartaoDado
           titulo="Vagas Monitoradas"
-          valor={String(resumo.vagasTotais)}
+          valor={String(resumo.vagasMonitoradas)}
           legenda={`${resumo.blocosAtivos} blocos`}
           style={estiloDado}
         />
+
         <CartaoDado
           titulo="Ocupação média"
-          valor={`${porcentagem(resumo.vagasOcupadas, resumo.vagasTotais)}%`}
-          // No Figma (celular) este cartão não tem legenda
-          legenda={telaPequena ? undefined : `${resumo.vagasOcupadas} vagas ocupadas`}
+          valor={
+            ocupacao.semDados
+              ? '—'
+              : `${porcentagem(
+                  ocupacao.vagasOcupadas,
+                  ocupacao.vagasTotais
+                )}%`
+          }
+          legenda={
+            ocupacao.semDados ??
+            (telaPequena
+              ? undefined
+              : `${ocupacao.vagasOcupadas} vagas ocupadas`)
+          }
           style={estiloDado}
         />
+
         <CartaoDado
           titulo="Câmeras ativas"
-          valor={`${resumo.camerasAtivas}/${resumo.camerasTotais}`}
-          legenda={`${percentualCameras}%`}
+          valor={
+            semCameras
+              ? '—'
+              : `${resumo.camerasAtivas}/${resumo.camerasTotais}`
+          }
+          legenda={
+            semCameras
+              ? SEM_CONEXAO
+              : `${porcentagem(
+                  resumo.camerasAtivas ?? 0,
+                  resumo.camerasTotais ?? 0
+                )}% ao vivo`
+          }
           style={estiloDado}
+          onPress={() =>
+            router.push('/area-parceiro/mapas?aba=cameras')
+          }
         />
+
         <CartaoDado
-          titulo={telaPequena ? 'Vagas Registradas' : 'Locais Registrados'}
+          titulo="Locais Registrados"
           valor={String(locais.length)}
           style={estiloDado}
         />
       </View>
+
       {divisor}
 
       {Platform.OS === 'web' && (
-  <View style={styles.painelIA}>
-    <Text style={styles.tituloSecao}>
-      Gerenciamento por IA
-    </Text>
+        <View style={styles.painelIA}>
+          <Text style={styles.tituloSecao}>
+            Gerenciamento por IA
+          </Text>
 
-    <Text style={styles.descricaoIA}>
-      Configure mapas e monitore a ocupação das vagas
-      com inteligência artificial.
-    </Text>
+          <Text style={styles.descricaoIA}>
+            Configure mapas e monitore a ocupação das vagas
+            com inteligência artificial.
+          </Text>
 
-    <View style={styles.botaoIA}>
-      <Botao
-        titulo="Acessar painel de IA"
-        onPress={acessarPainelIA}
-      />
-    </View>
+          <View style={styles.botaoIA}>
+            <Botao
+              titulo="Acessar painel de IA"
+              onPress={acessarPainelIA}
+            />
+          </View>
 
-    {erroPainelIA ? (
-      <Text accessibilityRole="alert" style={styles.erroIA}>
-        {erroPainelIA}
-      </Text>
-    ) : null}
-  </View>
-)}
+          {erroPainelIA ? (
+            <Text
+              accessibilityRole="alert"
+              style={styles.erroIA}
+            >
+              {erroPainelIA}
+            </Text>
+          ) : null}
+        </View>
+      )}
 
-<View style={[styles.secao, telaPequena && celular.secao]}>
+      <View style={[styles.secao, telaPequena && celular.secao]}>
+        <Text style={styles.tituloSecao}>
+          Seus locais
+        </Text>
+
+        <LinkAcao
+          titulo="Adicionar local"
+          onPress={() =>
+            router.push('/area-parceiro/locais/novo')
+          }
+        />
       </View>
 
       {locais.length > 0 ? (
         <View style={styles.grade}>
           {locais.map((local) => {
-            const { vagasOcupadas, vagasTotais } = ocupacaoDoLocal(local);
-            const blocos = local.blocos.filter((bloco) => bloco.ativo).length;
+            const {
+              vagasOcupadas,
+              vagasTotais,
+              semDados,
+            } = ocupacaoDoLocal(local);
+
+            const blocos = local.blocos.filter(
+              (bloco) => bloco.ativo
+            ).length;
+
             return (
-              <View key={local.id} style={[styles.celula, !telaPequena && styles.celulaDesktop]}>
+              <View
+                key={local.id}
+                style={[
+                  styles.celula,
+                  !telaPequena && styles.celulaDesktop,
+                ]}
+              >
                 <CartaoDetalhes
                   titulo={local.nome}
                   detalhes={[
                     `${blocos} ${blocos === 1 ? 'Bloco' : 'Blocos'}`,
-                    `${vagasTotais - vagasOcupadas}/${vagasTotais} Vagas livres`,
+                    semDados
+                      ? `${vagasTotais} Vagas`
+                      : `${vagasTotais - vagasOcupadas}/${vagasTotais} Vagas livres`,
                   ]}
-                  onPress={() => router.push(rotaDoLocalParceiro(local.id))}
+                  onPress={() =>
+                    router.push(
+                      rotaDoLocalParceiro(local.id)
+                    )
+                  }
                 >
-                  <IndicadorOcupacao ocupadas={vagasOcupadas} total={vagasTotais} porcentagemLivre />
+                  <IndicadorOcupacao
+                    ocupadas={vagasOcupadas}
+                    total={vagasTotais}
+                    porcentagemLivre
+                    semDados={semDados}
+                  />
                 </CartaoDetalhes>
               </View>
             );
           })}
         </View>
       ) : (
-        <Text style={styles.vazio}>Nenhum local cadastrado ainda.</Text>
+        <Text style={styles.vazio}>
+          Nenhum local cadastrado ainda.
+        </Text>
       )}
     </TelaParceiro>
   );
@@ -144,10 +242,12 @@ const styles = StyleSheet.create({
     gap: espaco[6],
     marginBottom: espaco[12],
   },
+
   dado: {
     flex: 1,
     minWidth: 180,
   },
+
   secao: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -155,54 +255,62 @@ const styles = StyleSheet.create({
     gap: espaco[4],
     marginBottom: espaco[6],
   },
+
   tituloSecao: {
     ...tipografia.h5,
     color: cores.primaria,
   },
+
   grade: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     margin: -espaco[2],
   },
+
   celula: {
     width: '100%',
     padding: espaco[2],
   },
+
   celulaDesktop: {
     width: '50%',
   },
+
   vazio: {
     ...tipografia.corpo,
     color: cores.textoSuave,
   },
+
   painelIA: {
-  backgroundColor: cores.fundo,
-  borderWidth: 1,
-  borderColor: cores.primaria,
-  borderRadius: 15,
-  padding: espaco[6],
-  gap: espaco[3],
-  marginBottom: espaco[12],
-},
-descricaoIA: {
-  ...tipografia.corpo,
-  color: cores.textoSuave,
-},
-botaoIA: {
-  alignSelf: 'flex-start',
-  marginTop: espaco[2],
-},
-erroIA: {
-  ...tipografia.pequeno,
-  color: cores.perigo,
-},
+    backgroundColor: cores.fundo,
+    borderWidth: 1,
+    borderColor: cores.primaria,
+    borderRadius: 15,
+    padding: espaco[6],
+    gap: espaco[3],
+    marginBottom: espaco[12],
+  },
+
+  descricaoIA: {
+    ...tipografia.corpo,
+    color: cores.textoSuave,
+  },
+
+  botaoIA: {
+    alignSelf: 'flex-start',
+    marginTop: espaco[2],
+  },
+
+  erroIA: {
+    ...tipografia.pequeno,
+    color: cores.perigo,
+  },
 });
 
 // Valores do Figma ("Dashboard", 393px)
 const ESPACO_SECOES_CELULAR = 40;
 
 const celular = StyleSheet.create({
-  // Linha curta e centralizada entre as seções
   divisor: {
     alignSelf: 'center',
     width: 150,
@@ -210,11 +318,12 @@ const celular = StyleSheet.create({
     backgroundColor: cores.primaria,
     marginBottom: ESPACO_SECOES_CELULAR,
   },
-  // Cartões de tamanho fixo, dois por linha, centralizados
+
   dados: {
     justifyContent: 'center',
     marginBottom: ESPACO_SECOES_CELULAR,
   },
+
   secao: {
     marginBottom: 22,
   },

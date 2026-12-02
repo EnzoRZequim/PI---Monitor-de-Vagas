@@ -112,10 +112,12 @@ function agendarReconexao(camera: Camera, motivo: string): void {
     const atraso = estado.backoffMs;
     estado.backoffMs = Math.min(estado.backoffMs * 2, BACKOFF_MAXIMO_MS);
 
-    setTimeout(() => {
+    setTimeout(async () => {
         estado.reconectando = false;
-        if (!camera.Ativa) return;
-        void iniciarCamera(camera);
+        // Relê a câmera salva: ela pode ter sido editada, parada ou removida enquanto esperava
+        const atual = await buscarCamera(camera.ID);
+        if (!atual || !atual.Ativa) return;
+        void iniciarCamera(atual);
     }, atraso);
 }
 

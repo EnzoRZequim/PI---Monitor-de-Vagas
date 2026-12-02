@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
 
 import { CaixaGradiente } from '@/components/base/CaixaGradiente';
@@ -25,7 +25,7 @@ const CURSO = LARGURA - ESPESSURA * 2 - FOLGA_X * 2 - PINO;
 // Botão liga/desliga ("activate" no Figma)
 export function Interruptor({ ativo, onChange, rotulo }: Props) {
   const telaPequena = useTelaPequena();
-  const progresso = useRef(new Animated.Value(ativo ? 1 : 0)).current;
+  const [progresso] = useState(() => new Animated.Value(ativo ? 1 : 0));
 
   useEffect(() => {
     Animated.timing(progresso, {

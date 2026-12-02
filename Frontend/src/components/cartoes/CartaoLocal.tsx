@@ -12,11 +12,13 @@ type Props = {
   vagasTotais: number;
   // Barra colorida abaixo do nome, proporcional à ocupação (usada nos blocos)
   mostrarBarra?: boolean;
+  // Sem ocupação ainda: mostra este texto no lugar do número e esconde a barra
+  semDados?: string;
   onPress?: () => void;
 };
 
 // Cartão usado nas listas de parceiros, campi e blocos
-export function CartaoLocal({ nome, vagasOcupadas, vagasTotais, mostrarBarra = false, onPress }: Props) {
+export function CartaoLocal({ nome, vagasOcupadas, vagasTotais, mostrarBarra = false, semDados, onPress }: Props) {
   const [hover, setHover] = useState(false);
   const taxa = taxaDeOcupacao(vagasOcupadas, vagasTotais);
   const telaPequena = useTelaPequena();
@@ -40,10 +42,10 @@ export function CartaoLocal({ nome, vagasOcupadas, vagasTotais, mostrarBarra = f
           <Text style={styles.nome} numberOfLines={1}>
             {nome}
           </Text>
-          <IndicadorOcupacao ocupadas={vagasOcupadas} total={vagasTotais} />
+          <IndicadorOcupacao ocupadas={vagasOcupadas} total={vagasTotais} semDados={semDados} />
         </View>
 
-        {mostrarBarra && (
+        {mostrarBarra && !semDados && (
           <View
             style={[
               styles.barra,

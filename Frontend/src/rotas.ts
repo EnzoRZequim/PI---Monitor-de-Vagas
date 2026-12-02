@@ -1,4 +1,3 @@
-
 import { router, type Href } from 'expo-router';
 import { Linking } from 'react-native';
 
@@ -8,16 +7,27 @@ const URL_PAINEL_IA =
   process.env.EXPO_PUBLIC_PAINEL_IA_URL ||
   'http://localhost:5173';
 
-// Botões "Voltar": usa o histórico e, sem ele, vai para a rota
+// Botões "Voltar": usa o histórico e,
+// sem ele, vai para a rota informada.
 export function voltar(rota: Href) {
-  if (router.canGoBack()) router.back();
-  else router.replace(rota);
+  if (router.canGoBack()) {
+    router.back();
+  } else {
+    router.replace(rota);
+  }
 }
 
-export function rotaDoCampus(parceiroId: string, campusId: string): Href {
+// Estacionamento de um parceiro
+export function rotaDoCampus(
+  parceiroId: string,
+  campusId: string
+): Href {
   return {
     pathname: '/parceiros/[parceiroId]/[campusId]',
-    params: { parceiroId, campusId },
+    params: {
+      parceiroId,
+      campusId,
+    },
   };
 }
 
@@ -29,27 +39,36 @@ export function rotaDoBloco(
 ): Href {
   return {
     pathname: '/parceiros/[parceiroId]/[campusId]/[blocoId]',
-    params: { parceiroId, campusId, blocoId },
+    params: {
+      parceiroId,
+      campusId,
+      blocoId,
+    },
   };
 }
 
 // Edição de um local na área do parceiro
-export function rotaDoLocalParceiro(localId: string): Href {
+export function rotaDoLocalParceiro(
+  localId: string
+): Href {
   return {
     pathname: '/area-parceiro/locais/[localId]',
-    params: { localId },
+    params: {
+      localId,
+    },
   };
 }
 
-// Parceiro com um único campus pula a lista de locais
-export function rotaDoParceiro(parceiro: Parceiro): Href {
-  if (parceiro.campi.length === 1) {
-    return rotaDoCampus(parceiro.id, parceiro.campi[0].id);
-  }
-
+// Lista de locais do parceiro.
+// Aparece sempre, mesmo com um único local.
+export function rotaDoParceiro(
+  parceiro: Parceiro
+): Href {
   return {
     pathname: '/parceiros/[parceiroId]',
-    params: { parceiroId: parceiro.id },
+    params: {
+      parceiroId: parceiro.id,
+    },
   };
 }
 
