@@ -1,6 +1,7 @@
 import { Redirect, Slot, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
 
+import { definirSessaoDaArea } from '@/dados/areaParceiro';
 import { consultarSessao } from '@/dados/autenticacao';
 
 export default function LayoutAreaParceiro() {
@@ -11,7 +12,10 @@ export default function LayoutAreaParceiro() {
     let ativa = true;
     consultarSessao()
       .then(sessao => {
-        if (ativa) setVerificacao(Boolean(sessao));
+        if (!ativa) return;
+        // As telas da área usam a sessão para saber de qual parceiro mostrar os locais
+        definirSessaoDaArea(sessao);
+        setVerificacao(Boolean(sessao));
       })
       .catch(() => {
         if (ativa) setVerificacao(false);

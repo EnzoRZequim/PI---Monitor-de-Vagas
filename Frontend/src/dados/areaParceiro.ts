@@ -1,21 +1,23 @@
-import { useMemo } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 
+import { requisitarAutenticado, type Perfil, type Sessao } from '@/dados/autenticacao';
 import type { CameraComStatus } from '@/dados/cameras';
 import { ocupacaoDoBloco, somarOcupacoes } from '@/dados/ocupacaoAoVivo';
 import {
   buscarParceiro,
+  definirMapaDoBloco,
   listarParceiros,
   mapaDoBloco,
   substituirCampi,
+  useCatalogoCarregado,
   useParceiros,
-  vincularMapaAoBloco,
   type Bloco,
   type Ocupacao,
   type Parceiro,
 } from '@/dados/parceiros';
 
-// Locais e blocos do parceiro: são os mesmos do catálogo das telas públicas (dados/parceiros.ts),
-// gravados no próprio aparelho. O backend não guarda essa estrutura; a ocupação e as câmeras vêm dele.
+// Locais e blocos do parceiro: são os mesmos do catálogo das telas públicas (dados/parceiros.ts), que vem
+// do backend. Salvar, remover e ligar mapa passam pelas rotas /area-parceiro, que conferem a sessão.
 export type BlocoParceiro = Bloco & {
   // Bloco desligado não entra na contagem de vagas monitoradas
   ativo: boolean;
@@ -28,12 +30,72 @@ export type LocalParceiro = {
   blocos: BlocoParceiro[];
 };
 
-// Sem autenticação ainda: a área do parceiro sempre abre como o IMT
-export const parceiroLogado = buscarParceiro('imt')!;
+// ===== Quem está na área =====
+// O parceiro vê os próprios locais. O administrador escolhe o parceiro no seletor do Início.
 
-function locaisDe(lista: readonly Parceiro[]): LocalParceiro[] {
-  const campi = lista.find((p) => p.id === parceiroLogado.id)?.campi ?? [];
-  return campi.map((campus) => ({
+type EstadoArea = { sessao: Sessao | null; selecionado: string | null };
+
+let estado: EstadoArea = { sessao: null, selecionado: null };
+const ouvintes = new Set<() => void>();
+
+function inscrever(ouvinte: () => void) {
+  ouvintes.add(ouvinte);
+  return () => {
+    ouvintes.delete(ouvinte);
+  };
+}
+
+// Sempre um objeto novo, para o React perceber a mudança
+function alterar(mudanca: Partial<EstadoArea>) {
+  estado = { ...estado, ...mudanca };
+  ouvintes.forEach((ouvinte) => ouvinte());
+}
+
+// Chamado pelo layout da área (app/area-parceiro/_layout.tsx) a cada conferência da sessão
+export function definirSessaoDaArea(nova: Sessao | null) {
+  const atual = estado.sessao;
+  const mesma =
+    nova?.usuario === atual?.usuario && nova?.perfil === atual?.perfil && nova?.parceiroId === atual?.parceiroId;
+  if (!mesma) alterar({ sessao: nova });
+}
+
+// Seletor do administrador
+export function selecionarParceiro(parceiroId: string) {
+  alterar({ selecionado: parceiroId });
+}
+
+function idDoParceiro(lista: readonly Parceiro[], { sessao, selecionado }: EstadoArea): string | undefined {
+  if (!sessao) return undefined;
+  if (sessao.perfil === 'parceiro') return sessao.parceiroId === undefined ? undefined : String(sessao.parceiroId);
+  // Administrador: o escolhido, se ainda existir; senão, o primeiro da lista
+  return lista.find((p) => p.id === selecionado)?.id ?? lista[0]?.id;
+}
+
+export type AreaDoParceiro = {
+  perfil: Perfil | undefined;
+  // undefined enquanto carrega, ou se o parceiro foi desativado
+  parceiro: Parceiro | undefined;
+  // Todos os parceiros, para o seletor do administrador
+  parceiros: readonly Parceiro[];
+  // Catálogo ainda chegando do backend: "nenhum local" e "não encontrado" ainda não valem
+  carregando: boolean;
+};
+
+export function useParceiroLogado(): AreaDoParceiro {
+  const lista = useParceiros();
+  const carregado = useCatalogoCarregado();
+  const atual = useSyncExternalStore(inscrever, () => estado);
+  const id = idDoParceiro(lista, atual);
+  return {
+    perfil: atual.sessao?.perfil,
+    parceiro: lista.find((p) => p.id === id),
+    parceiros: lista,
+    carregando: !carregado,
+  };
+}
+
+function locaisDe(parceiro: Parceiro | undefined): LocalParceiro[] {
+  return (parceiro?.campi ?? []).map((campus) => ({
     id: campus.id,
     nome: campus.nome,
     endereco: campus.endereco ?? '',
@@ -41,25 +103,50 @@ function locaisDe(lista: readonly Parceiro[]): LocalParceiro[] {
   }));
 }
 
-const locaisAtuais = () => locaisDe(listarParceiros());
-
-// Re-renderiza a tela quando um local é criado, editado ou removido
+// Re-renderiza a tela quando um local é criado, editado ou removido (ou o administrador troca de parceiro)
 export function useLocaisParceiro() {
-  const lista = useParceiros();
-  return useMemo(() => locaisDe(lista), [lista]);
+  const { parceiro } = useParceiroLogado();
+  return useMemo(() => locaisDe(parceiro), [parceiro]);
 }
 
-// Cria o local ou substitui o que tiver o mesmo id
-export function salvarLocal(local: LocalParceiro) {
-  const locais = locaisAtuais();
+// Parceiro das gravações. Guardado no início de cada uma, para valer mesmo se o seletor mudar no meio.
+function parceiroDasGravacoes() {
+  const id = idDoParceiro(listarParceiros(), estado);
+  if (!id) throw new Error('Nenhum parceiro selecionado. Entre novamente.');
+  return id;
+}
+
+const caminhoDoParceiro = (parceiroId: string) => `/area-parceiro/${encodeURIComponent(parceiroId)}`;
+
+// Cria o local ou substitui o que tiver o mesmo id (com todos os blocos). Lança erro com o motivo.
+export async function salvarLocal(local: LocalParceiro) {
+  const parceiroId = parceiroDasGravacoes();
+  await requisitarAutenticado(
+    `${caminhoDoParceiro(parceiroId)}/locais/${encodeURIComponent(local.id)}`,
+    {
+      nome: local.nome,
+      endereco: local.endereco,
+      blocos: local.blocos.map((bloco) => ({
+        id: bloco.id,
+        nome: bloco.nome,
+        vagasTotais: bloco.vagasTotais,
+        mapaId: bloco.mapaId ?? null,
+        ativo: bloco.ativo,
+      })),
+    },
+    'PUT',
+  );
+  const locais = locaisDe(buscarParceiro(parceiroId));
   const existe = locais.some((l) => l.id === local.id);
-  substituirCampi(parceiroLogado.id, existe ? locais.map((l) => (l.id === local.id ? local : l)) : [...locais, local]);
+  substituirCampi(parceiroId, existe ? locais.map((l) => (l.id === local.id ? local : l)) : [...locais, local]);
 }
 
-export function removerLocal(id: string) {
+export async function removerLocal(id: string) {
+  const parceiroId = parceiroDasGravacoes();
+  await requisitarAutenticado(`${caminhoDoParceiro(parceiroId)}/locais/${encodeURIComponent(id)}`, undefined, 'DELETE');
   substituirCampi(
-    parceiroLogado.id,
-    locaisAtuais().filter((l) => l.id !== id),
+    parceiroId,
+    locaisDe(buscarParceiro(parceiroId)).filter((l) => l.id !== id),
   );
 }
 
@@ -96,18 +183,27 @@ export function resumoDosLocais(lista: LocalParceiro[], cameras: readonly Camera
 // Mapa ligado ao bloco do local, se houver
 export const mapaDoBlocoDoLocal = (localId: string | undefined, blocoId: string | undefined) => mapaDoBloco(localId, blocoId);
 
-// Liga o bloco ao mapa (vale para a área do parceiro e para as telas públicas, que usam o mesmo catálogo)
-export function vincularMapaAoBlocoDoLocal(localId: string | undefined, blocoId: string | undefined, mapaId: string) {
-  vincularMapaAoBloco(localId, blocoId, mapaId);
+// Liga o bloco ao mapa no backend (vale para a área do parceiro e para as telas públicas). Lança erro com o motivo.
+export async function vincularMapaAoBlocoDoLocal(localId: string | undefined, blocoId: string | undefined, mapaId: string) {
+  if (!localId || !blocoId || mapaDoBloco(localId, blocoId) === mapaId) return;
+  const parceiroId = parceiroDasGravacoes();
+  await requisitarAutenticado(
+    `${caminhoDoParceiro(parceiroId)}/blocos/${encodeURIComponent(blocoId)}/mapa`,
+    { mapaId },
+    'PUT',
+  );
+  definirMapaDoBloco(localId, blocoId, mapaId);
 }
 
-// Mapas já ligados a blocos da área do parceiro, menos o bloco informado (um mapa não serve a dois blocos)
+// Mapas já ligados a outros blocos, de qualquer parceiro (um mapa não serve a dois blocos)
 export function mapasDeOutrosBlocos(localId: string | undefined, blocoId: string | undefined) {
   const usados = new Set<string>();
-  for (const local of locaisAtuais()) {
-    for (const bloco of local.blocos) {
-      if (local.id === localId && bloco.id === blocoId) continue;
-      if (bloco.mapaId) usados.add(bloco.mapaId);
+  for (const parceiro of listarParceiros()) {
+    for (const local of parceiro.campi) {
+      for (const bloco of local.blocos) {
+        if (local.id === localId && bloco.id === blocoId) continue;
+        if (bloco.mapaId) usados.add(bloco.mapaId);
+      }
     }
   }
   return usados;

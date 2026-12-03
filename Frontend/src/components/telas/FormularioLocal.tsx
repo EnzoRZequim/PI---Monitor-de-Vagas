@@ -1,5 +1,5 @@
 import { Feather } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -55,6 +55,8 @@ export function FormularioLocal({ local }: { local?: LocalParceiro }) {
   const [erro, setErro] = useState('');
   // Bloco aguardando confirmação no pop-up
   const [removendo, setRemovendo] = useState<BlocoParceiro | null>(null);
+  // Evita gravar duas vezes com cliques repetidos enquanto o backend responde
+  const salvando = useRef(false);
 
   const voltarParaLocais = () => voltar('/area-parceiro/locais');
 
@@ -97,33 +99,42 @@ export function FormularioLocal({ local }: { local?: LocalParceiro }) {
     setRemovendo(null);
   }
 
-  // Grava o local como está no formulário. Devolve false (e mostra o motivo) se faltar algo.
-  function salvar() {
+  // Grava o local no backend como está no formulário. Devolve false (e mostra o motivo) se faltar
+  // algo ou se o backend recusar.
+  async function salvar() {
     let problema = '';
     if (!nome.trim()) problema = 'Informe o nome do local.';
     else if (!endereco.trim()) problema = 'Informe o endereço do local.';
     else if (blocos.length === 0) problema = 'Adicione ao menos um bloco monitorado.';
     setErro(problema);
-    if (problema) return false;
+    if (problema || salvando.current) return false;
 
-    salvarLocal({
-      id: idLocal,
-      nome: nome.trim(),
-      endereco: endereco.trim(),
-      blocos: blocos.map((bloco) => ({ ...bloco, mapaId: mapaDe(bloco) })),
-    });
-    return true;
+    salvando.current = true;
+    try {
+      await salvarLocal({
+        id: idLocal,
+        nome: nome.trim(),
+        endereco: endereco.trim(),
+        blocos: blocos.map((bloco) => ({ ...bloco, mapaId: mapaDe(bloco) })),
+      });
+      return true;
+    } catch (falha) {
+      setErro(falha instanceof Error ? falha.message : 'Não foi possível salvar o local.');
+      return false;
+    } finally {
+      salvando.current = false;
+    }
   }
 
-  function enviar() {
-    if (salvar()) voltarParaLocais();
+  async function enviar() {
+    if (await salvar()) voltarParaLocais();
   }
 
   // Abre Mapas e IA para o bloco. O local é salvo antes, para o vínculo do bloco com o mapa (feito ao
   // cadastrar a câmera ou analisar uma foto) ter onde ficar. Bloco sem mapa abre em Câmeras; com mapa,
   // no Monitor de vagas. O formulário fica embaixo na pilha de telas e volta como estava pelo "Voltar".
-  function abrirMapa(bloco: BlocoParceiro) {
-    if (!salvar()) return;
+  async function abrirMapa(bloco: BlocoParceiro) {
+    if (!(await salvar())) return;
     const mapa = mapaDe(bloco);
     router.push({
       pathname: '/area-parceiro/mapas',

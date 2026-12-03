@@ -53,6 +53,24 @@ export function origemPermitida(req: Request): boolean {
   return !origem || origem === origemFrontend || origem === `${req.protocol}://${req.get("Host")}`;
 }
 
+// Sessão disponível em res.locals.sessao depois de exigirSessao ou exigirAdmin
+export type SessaoAtual = Autenticado & { usuario: string };
+
+// Qualquer pessoa logada: administrador ou parceiro
+export const exigirSessao: RequestHandler = (req, res, next) => {
+  if (!origemPermitida(req)) {
+    sendResponse(res, createError("Origem não autorizada.", 403));
+    return;
+  }
+  const sessao = buscarSessao(req);
+  if (!sessao) {
+    sendResponse(res, createError("Entre na sua conta para continuar.", 401));
+    return;
+  }
+  res.locals.sessao = sessao;
+  next();
+};
+
 export const exigirAdmin: RequestHandler = (req, res, next) => {
   if (!origemPermitida(req)) {
     sendResponse(res, createError("Origem não autorizada.", 403));

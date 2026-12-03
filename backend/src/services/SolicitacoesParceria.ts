@@ -1,4 +1,4 @@
-import { abrirBanco } from "./BancoDados";
+import { abrirBanco, emTransacao } from "./BancoDados";
 
 export type StatusSolicitacao = "pendente" | "aprovada" | "recusada";
 
@@ -85,24 +85,6 @@ function converterSolicitacao(registro: RegistroSolicitacao): SolicitacaoParceri
     analisadaPor: registro.analisada_por,
     motivoRecusa: registro.motivo_recusa
   };
-}
-
-function emTransacao<T>(executar: () => T): T {
-  const banco = abrirBanco();
-
-  banco.exec("BEGIN IMMEDIATE");
-
-  try {
-    const resultado = executar();
-
-    banco.exec("COMMIT");
-
-    return resultado;
-  } catch (erro) {
-    banco.exec("ROLLBACK");
-
-    throw erro;
-  }
 }
 
 // Sem status, lista todas; as mais recentes primeiro

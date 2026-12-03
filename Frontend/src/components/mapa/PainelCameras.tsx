@@ -178,9 +178,13 @@ export function PainelCameras({ mapas, bloco }: Props) {
           (ID) => criarCamera({ ID, ...dados, Ativa: formulario.iniciar }),
           'camera-',
         );
-        // Bloco sem mapa: passa a usar o mapa desta câmera (e a receber a ocupação dela)
-        if (bloco && !mapaDoBloco) vincularMapaAoBlocoDoLocal(bloco.localId, bloco.blocoId, dados.MapaID);
         setMensagem(`Câmera "${dados.Nome}" cadastrada${formulario.iniciar ? ' e ligada' : ''}.`);
+        // Bloco sem mapa: passa a usar o mapa desta câmera (e a receber a ocupação dela)
+        if (bloco && !mapaDoBloco) {
+          await vincularMapaAoBlocoDoLocal(bloco.localId, bloco.blocoId, dados.MapaID).catch((falha: unknown) =>
+            setErro(`O ${bloco.nome} não foi ligado ao mapa da câmera: ${textoDoErro(falha)}`),
+          );
+        }
       }
       limparFormulario();
       await recarregar();
@@ -284,10 +288,15 @@ export function PainelCameras({ mapas, bloco }: Props) {
               <BotaoIcone
                 titulo={`Usar no ${bloco.nome}`}
                 icone="link"
-                onPress={() => {
-                  vincularMapaAoBlocoDoLocal(bloco.localId, bloco.blocoId, camera.MapaID);
+                onPress={async () => {
                   setErro('');
-                  setMensagem(`${bloco.nome} ligado à câmera "${camera.Nome}".`);
+                  setMensagem('');
+                  try {
+                    await vincularMapaAoBlocoDoLocal(bloco.localId, bloco.blocoId, camera.MapaID);
+                    setMensagem(`${bloco.nome} ligado à câmera "${camera.Nome}".`);
+                  } catch (falha) {
+                    setErro(textoDoErro(falha));
+                  }
                 }}
               />
             )}

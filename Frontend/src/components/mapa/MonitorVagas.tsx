@@ -95,10 +95,18 @@ export function MonitorVagas({ mapas, mapaInicial, bloco }: Props) {
       const ocupadas = resultado.Vagas.filter((vaga) => vaga.Ocupada).length;
       // O backend guardou o resultado como ocupação atual do mapa; ligando o bloco a ele, os cartões
       // do bloco, do campus e do parceiro passam a mostrar esses números
-      if (bloco) vincularMapaAoBlocoDoLocal(bloco.campusId, bloco.blocoId, mapaId);
+      let ligado = false;
+      if (bloco) {
+        try {
+          await vincularMapaAoBlocoDoLocal(bloco.campusId, bloco.blocoId, mapaId);
+          ligado = true;
+        } catch (falha) {
+          setErro(`O ${bloco.nome} não foi ligado a este mapa: ${mensagemDoErro(falha)}`);
+        }
+      }
       setMensagem(
         `Análise concluída: ${ocupadas} de ${resultado.Vagas.length} vagas ocupadas.` +
-          (bloco ? ` Os cartões do ${bloco.nome} já mostram esse resultado.` : ''),
+          (bloco && ligado ? ` Os cartões do ${bloco.nome} já mostram esse resultado.` : ''),
       );
     } catch (e) {
       setErro(mensagemDoErro(e));

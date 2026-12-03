@@ -10,11 +10,13 @@ export type Perfil = 'admin' | 'parceiro';
 export type Sessao = { usuario: string; perfil: Perfil; parceiroId?: number; token?: string };
 type Resposta<T> = { success: boolean; data?: T; error?: string };
 
+type Metodo = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
 // Envia com a sessão atual: cookie na web, token no celular
-async function enviar(caminho: string, corpo?: object): Promise<Response> {
+async function enviar(caminho: string, corpo?: object, metodo: Metodo = corpo ? 'POST' : 'GET'): Promise<Response> {
   try {
     return await fetch(`${API_URL}${caminho}`, {
-      method: corpo ? 'POST' : 'GET',
+      method: metodo,
       credentials: web ? 'include' : 'omit',
       headers: {
         ...(corpo ? { 'Content-Type': 'application/json' } : {}),
@@ -41,9 +43,10 @@ async function chamar<T>(rota: string, corpo?: object): Promise<T | null> {
   return lerResposta<T>(resposta);
 }
 
-// Rotas que exigem login (ex.: análise das solicitações de parceria, só para administradores)
-export async function requisitarAutenticado<T>(caminho: string, corpo?: object): Promise<T> {
-  return lerResposta<T>(await enviar(caminho, corpo));
+// Rotas que exigem login (ex.: análise das solicitações e os locais da Área do Parceiro).
+// Sem método, usa POST quando há corpo e GET quando não há.
+export async function requisitarAutenticado<T>(caminho: string, corpo?: object, metodo?: Metodo): Promise<T> {
+  return lerResposta<T>(await enviar(caminho, corpo, metodo));
 }
 
 export async function entrar(usuario: string, senha: string) {

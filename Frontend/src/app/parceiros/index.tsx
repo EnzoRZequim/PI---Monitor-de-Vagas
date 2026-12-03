@@ -12,7 +12,8 @@ const textoBusca = (p: Parceiro) => p.nome;
 export default function TelaParceiros() {
   // Os números dos cartões acompanham a ocupação ao vivo dos mapas
   useOcupacaoAoVivo();
-  const parceiros = useParceiros();
+  // Parceiro recém-aprovado só aparece aqui depois de cadastrar o primeiro local
+  const parceiros = useParceiros().filter((parceiro) => parceiro.campi.length > 0);
   useOcupacaoReal(parceiros.flatMap(blocosDoParceiro));
 
   return (

@@ -4,7 +4,7 @@ import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { CampoSelecao } from '@/components/campos/CampoTexto';
 import { GraficoBarras } from '@/components/graficos/GraficoBarras';
 import { TelaParceiro } from '@/components/telas/TelaParceiro';
-import { parceiroLogado, porcentagem, useLocaisParceiro } from '@/dados/areaParceiro';
+import { porcentagem, useLocaisParceiro, useParceiroLogado } from '@/dados/areaParceiro';
 import { ocupacaoDoBloco, useOcupacaoAoVivo, useOcupacaoReal } from '@/dados/ocupacaoAoVivo';
 import { useTelaPequena } from '@/hooks/useTelaPequena';
 import { cores, espaco, larguras, tipografia } from '@/theme';
@@ -13,6 +13,7 @@ import { cores, espaco, larguras, tipografia } from '@/theme';
 // lado do título e, a partir de 1024px, os gráficos ficam lado a lado.
 export default function TelaDados() {
   const locais = useLocaisParceiro();
+  const { parceiro } = useParceiroLogado();
   const telaPequena = useTelaPequena();
   const { width } = useWindowDimensions();
   const ladoALado = width >= larguras.lg;
@@ -69,7 +70,7 @@ export default function TelaDados() {
     <TelaParceiro
       secao="dados"
       tituloAba="Dados"
-      titulo={parceiroLogado.nome}
+      titulo={parceiro?.nome ?? 'Dados'}
       subtitulo="Ocupação ao vivo dos blocos"
       acao={!telaPequena && selecao}
       espacoTitulo={ESPACO_TITULO_CELULAR}
