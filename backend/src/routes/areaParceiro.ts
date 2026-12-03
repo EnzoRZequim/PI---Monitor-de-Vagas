@@ -26,7 +26,7 @@ const corpoLocal = z.object({
     vagasTotais: z.number().int().min(0).max(100_000),
     mapaId: mapaId.nullish(),
     ativo: z.boolean()
-  })).min(1, "Adicione ao menos um bloco monitorado.").max(100)
+  })).max(100)
 })
   .refine(
     local => new Set(local.blocos.map(bloco => bloco.id)).size === local.blocos.length,

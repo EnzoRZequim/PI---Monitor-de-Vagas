@@ -14,6 +14,7 @@ import {
   type Bloco,
   type Ocupacao,
   type Parceiro,
+  recarregarParceiros,
 } from '@/dados/parceiros';
 
 // Locais e blocos do parceiro: são os mesmos do catálogo das telas públicas (dados/parceiros.ts), que vem
@@ -109,11 +110,18 @@ export function useLocaisParceiro() {
   return useMemo(() => locaisDe(parceiro), [parceiro]);
 }
 
+export const SEM_PARCEIRO_APROVADO =
+  'Nenhum parceiro aprovado ainda. Aprove um pedido em Solicitações antes de cadastrar locais.';
+
+// Administrador sem nenhum parceiro aprovado: os locais não têm de quem ser
+export const adminSemParceiro = ({ perfil, parceiros, carregando }: AreaDoParceiro) =>
+  perfil === 'admin' && !carregando && parceiros.length === 0;
+
 // Parceiro das gravações. Guardado no início de cada uma, para valer mesmo se o seletor mudar no meio.
 function parceiroDasGravacoes() {
   const id = idDoParceiro(listarParceiros(), estado);
-  if (!id) throw new Error('Nenhum parceiro selecionado. Entre novamente.');
-  return id;
+  if (id) return id;
+  throw new Error(estado.sessao?.perfil === 'admin' ? SEM_PARCEIRO_APROVADO : 'Sua sessão expirou. Entre novamente.');
 }
 
 const caminhoDoParceiro = (parceiroId: string) => `/area-parceiro/${encodeURIComponent(parceiroId)}`;
@@ -139,6 +147,8 @@ export async function salvarLocal(local: LocalParceiro) {
   const locais = locaisDe(buscarParceiro(parceiroId));
   const existe = locais.some((l) => l.id === local.id);
   substituirCampi(parceiroId, existe ? locais.map((l) => (l.id === local.id ? local : l)) : [...locais, local]);
+  // Confirma com o backend (e traz o que outras telas ou pessoas mudaram)
+  void recarregarParceiros();
 }
 
 export async function removerLocal(id: string) {
@@ -148,6 +158,8 @@ export async function removerLocal(id: string) {
     parceiroId,
     locaisDe(buscarParceiro(parceiroId)).filter((l) => l.id !== id),
   );
+  // Confirma com o backend (e traz o que outras telas ou pessoas mudaram)
+  void recarregarParceiros();
 }
 
 export function novoId(prefixo: string) {
@@ -193,6 +205,7 @@ export async function vincularMapaAoBlocoDoLocal(localId: string | undefined, bl
     'PUT',
   );
   definirMapaDoBloco(localId, blocoId, mapaId);
+  void recarregarParceiros();
 }
 
 // Mapas já ligados a outros blocos, de qualquer parceiro (um mapa não serve a dois blocos)

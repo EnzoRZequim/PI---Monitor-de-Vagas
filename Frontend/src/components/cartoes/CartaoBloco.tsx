@@ -8,7 +8,8 @@ import { cores, espaco, fontes, gradientes, raio, tipografia } from '@/theme';
 
 type Props = {
   nome: string;
-  vagas: number;
+  // null: ainda sem mapa e sem vagas informadas
+  vagas: number | null;
   onRemover?: () => void;
   // Com onChangeAtivo, mostra o liga/desliga (variante "Bloco edit" do Figma)
   ativo?: boolean;
@@ -33,7 +34,7 @@ export function CartaoBloco({ nome, vagas, onRemover, ativo = false, onChangeAti
         <Text style={styles.nome} numberOfLines={1}>
           {nome}
         </Text>
-        <Text style={styles.vagas}>{vagas} Vagas</Text>
+        <Text style={styles.vagas}>{vagas === null ? 'Sem mapa ligado' : `${vagas} Vagas`}</Text>
       </View>
 
       <View style={styles.acoes}>

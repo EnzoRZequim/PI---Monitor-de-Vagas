@@ -1,4 +1,5 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useSyncExternalStore } from 'react';
 
 import { requisitar } from '@/dados/api';
 import { somarOcupacoes, type OcupacaoAtual } from '@/dados/ocupacaoAoVivo';
@@ -38,7 +39,6 @@ export type Ocupacao = OcupacaoAtual;
 let parceiros: Parceiro[] = [];
 // Vira true na primeira resposta (ou falha) do backend. Antes disso, "não encontrado" ainda não vale.
 let carregado = false;
-let falhou = false;
 let buscando: Promise<void> | null = null;
 const ouvintes = new Set<() => void>();
 
@@ -58,10 +58,8 @@ export function recarregarParceiros() {
   buscando ??= requisitar<Parceiro[]>('/catalogo')
     .then((lista) => {
       parceiros = Array.isArray(lista) ? lista : [];
-      falhou = false;
     })
     .catch(() => {
-      falhou = true;
     })
     .finally(() => {
       carregado = true;
@@ -80,11 +78,19 @@ function definir(novos: Parceiro[]) {
 }
 
 // Re-renderiza a tela quando o catálogo muda (local, bloco ou vínculo com mapa)
+// Intervalo entre as buscas do catálogo enquanto uma tela que o usa está aberta
+const INTERVALO_CATALOGO = 15000;
+
 export function useParceiros() {
-  // Se o servidor não respondeu na abertura do app, tenta de novo quando uma tela do catálogo abre
-  useEffect(() => {
-    if (falhou) void recarregarParceiros();
-  }, []);
+  // Busca de novo ao abrir a tela e depois a cada intervalo: parceiros aprovados e locais criados em
+  // outra tela (ou por outra pessoa) aparecem sem precisar recarregar a página
+  useFocusEffect(
+    useCallback(() => {
+      void recarregarParceiros();
+      const id = setInterval(() => void recarregarParceiros(), INTERVALO_CATALOGO);
+      return () => clearInterval(id);
+    }, []),
+  );
   return useSyncExternalStore(inscrever, () => parceiros);
 }
 

@@ -41,7 +41,8 @@ export function Cabecalho({ mostrarAcoesParceiro = false, secaoParceiro }: Props
 export function AcoesParceiro({ style }: { style?: StyleProp<ViewStyle> }) {
   return (
     <View style={style}>
-      <Botao tipo="secundario" titulo="Área do parceiro" onPress={() => router.push('/login')} />
+      {/* Logado, entra direto; sem login, a própria área do parceiro manda para /login */}
+      <Botao tipo="secundario" titulo="Área do parceiro" onPress={() => router.push('/area-parceiro')} />
       <Botao tipo="secundario" titulo="Tornar-se um parceiro" onPress={() => router.push('/tornar-se-parceiro')} />
     </View>
   );

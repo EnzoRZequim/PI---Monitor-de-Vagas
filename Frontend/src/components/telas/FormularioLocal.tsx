@@ -44,9 +44,11 @@ export function FormularioLocal({ local }: { local?: LocalParceiro }) {
   useLocaisParceiro();
   useOcupacaoReal(blocos.map((bloco) => ({ mapaId: mapaDe(bloco) })));
 
-  // Total de vagas do bloco: o do mapa do backend quando o bloco tem mapa; senão, o do cadastro
+  // Total de vagas do bloco: o do mapa do backend quando o bloco tem mapa; senão, o do cadastro.
+  // null quando ainda não se sabe (sem mapa e sem vagas informadas).
   function vagasDoBloco(bloco: BlocoParceiro) {
-    return ocupacaoDoBloco({ ...bloco, mapaId: mapaDe(bloco) }).vagasTotais;
+    const total = ocupacaoDoBloco({ ...bloco, mapaId: mapaDe(bloco) }).vagasTotais;
+    return total > 0 ? total : null;
   }
 
   // Erro do bloco em criação, mostrado logo abaixo dele
@@ -79,11 +81,11 @@ export function FormularioLocal({ local }: { local?: LocalParceiro }) {
   function adicionarBloco() {
     if (!novoBloco) return;
     const nomeBloco = novoBloco.nome.trim();
-    const vagas = Number(novoBloco.vagas);
+    // Vagas são opcionais: o total vem do mapa ligado ao bloco. Informadas, valem até haver mapa.
+    const vagas = novoBloco.vagas ? Number(novoBloco.vagas) : 0;
 
     if (!nomeBloco) return setErroBloco('Informe o nome do bloco.');
-    if (!novoBloco.vagas) return setErroBloco('Informe o número de vagas do bloco.');
-    if (!Number.isInteger(vagas) || vagas <= 0) return setErroBloco('O bloco precisa ter ao menos 1 vaga.');
+    if (!Number.isInteger(vagas) || vagas < 0) return setErroBloco('Informe um número de vagas válido.');
 
     setBlocos([...blocos, { id: novoId('bloco'), nome: nomeBloco, vagasTotais: vagas, ativo: true }]);
     cancelarNovoBloco();
@@ -105,7 +107,6 @@ export function FormularioLocal({ local }: { local?: LocalParceiro }) {
     let problema = '';
     if (!nome.trim()) problema = 'Informe o nome do local.';
     else if (!endereco.trim()) problema = 'Informe o endereço do local.';
-    else if (blocos.length === 0) problema = 'Adicione ao menos um bloco monitorado.';
     setErro(problema);
     if (problema || salvando.current) return false;
 
@@ -216,7 +217,7 @@ export function FormularioLocal({ local }: { local?: LocalParceiro }) {
               <CampoTexto
                 value={novoBloco.vagas}
                 onChangeText={(texto) => alterarNovoBloco({ vagas: texto.replace(/\D/g, '') })}
-                placeholder="Vagas"
+                placeholder="Vagas (opcional)"
                 accessibilityLabel="Quantidade de vagas"
                 keyboardType="number-pad"
                 returnKeyType="done"
@@ -299,7 +300,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   vagasBloco: {
-    width: 100,
+    width: 140,
   },
   vazio: {
     ...tipografia.corpo,

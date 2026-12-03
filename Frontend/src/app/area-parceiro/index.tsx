@@ -15,6 +15,7 @@ import {
   porcentagem,
   resumoDosLocais,
   useLocaisParceiro,
+  SEM_PARCEIRO_APROVADO,
   useParceiroLogado,
 } from '@/dados/areaParceiro';
 
@@ -77,7 +78,7 @@ export default function TelaPainelParceiro() {
   if (carregando) semLocais = 'Carregando...';
   else if (!parceiro) {
     semLocais = perfil === 'admin'
-      ? 'Nenhum parceiro aprovado ainda.'
+      ? SEM_PARCEIRO_APROVADO
       : 'Não encontramos o seu cadastro de parceiro. Fale com o administrador.';
   }
 
@@ -188,12 +189,16 @@ export default function TelaPainelParceiro() {
           Seus locais
         </Text>
 
-        <LinkAcao
-          titulo="Adicionar local"
-          onPress={() =>
-            router.push('/area-parceiro/locais/novo')
-          }
-        />
+        {parceiro ? (
+          <LinkAcao
+            titulo="Adicionar local"
+            onPress={() =>
+              router.push('/area-parceiro/locais/novo')
+            }
+          />
+        ) : perfil === 'admin' && !carregando ? (
+          <LinkAcao titulo="Ver solicitações" onPress={() => router.push('/admin/solicitacoes')} />
+        ) : null}
       </View>
 
       {locais.length > 0 ? (

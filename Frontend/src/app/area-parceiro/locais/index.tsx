@@ -7,7 +7,14 @@ import { BotaoIcone } from '@/components/botoes/BotaoIcone';
 import { CartaoLocalParceiro } from '@/components/cartoes/CartaoLocalParceiro';
 import { DialogoConfirmacao } from '@/components/base/DialogoConfirmacao';
 import { TelaParceiro } from '@/components/telas/TelaParceiro';
-import { removerLocal, useLocaisParceiro, useParceiroLogado, type LocalParceiro } from '@/dados/areaParceiro';
+import {
+  adminSemParceiro,
+  removerLocal,
+  SEM_PARCEIRO_APROVADO,
+  useLocaisParceiro,
+  useParceiroLogado,
+  type LocalParceiro,
+} from '@/dados/areaParceiro';
 import { useTelaPequena } from '@/hooks/useTelaPequena';
 import { rotaDoLocalParceiro } from '@/rotas';
 import { cores, espaco, tipografia } from '@/theme';
@@ -19,7 +26,10 @@ export default function TelaLocaisParceiro() {
   // Local aguardando confirmação no pop-up
   const [excluindo, setExcluindo] = useState<LocalParceiro | null>(null);
   const [erro, setErro] = useState('');
-  const { carregando } = useParceiroLogado();
+  const area = useParceiroLogado();
+  const { carregando } = area;
+  // Administrador sem parceiro aprovado: não há de quem ser o local
+  const semParceiro = adminSemParceiro(area);
 
   const novoLocal = () => router.push('/area-parceiro/locais/novo');
 
@@ -42,8 +52,8 @@ export default function TelaLocaisParceiro() {
       titulo="Seus locais"
       subtitulo="Adicione, edite ou remova."
       // No celular o "Novo local" vira o botão circular "+" do Figma
-      acao={!telaPequena && <BotaoIcone titulo="Novo local" icone="plus" onPress={novoLocal} />}
-      acaoFlutuante={<BotaoCircular icone="plus" rotulo="Novo local" onPress={novoLocal} />}
+      acao={!telaPequena && !semParceiro && <BotaoIcone titulo="Novo local" icone="plus" onPress={novoLocal} />}
+      acaoFlutuante={!semParceiro && <BotaoCircular icone="plus" rotulo="Novo local" onPress={novoLocal} />}
       espacoTitulo={38}
     >
       {erro !== '' && (
@@ -54,7 +64,12 @@ export default function TelaLocaisParceiro() {
 
       {carregando && <Text style={styles.vazio}>Carregando...</Text>}
 
-      {carregando ? null : locais.length > 0 ? (
+      {semParceiro ? (
+        <View style={styles.semParceiro}>
+          <Text style={styles.vazio}>{SEM_PARCEIRO_APROVADO}</Text>
+          <BotaoIcone titulo="Ver solicitações" icone="user-check" onPress={() => router.push('/admin/solicitacoes')} />
+        </View>
+      ) : carregando ? null : locais.length > 0 ? (
         <View style={telaPequena ? celular.lista : styles.grade}>
           {locais.map((local) => (
             <View key={local.id} style={telaPequena ? undefined : [styles.celula, styles.celulaDesktop]}>
@@ -87,6 +102,10 @@ export default function TelaLocaisParceiro() {
 }
 
 const styles = StyleSheet.create({
+  semParceiro: {
+    alignItems: 'flex-start',
+    gap: espaco[4],
+  },
   erro: {
     ...tipografia.pequeno,
     color: cores.perigo,
