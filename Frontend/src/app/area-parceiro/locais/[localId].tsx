@@ -1,12 +1,14 @@
 import { Redirect, useLocalSearchParams } from 'expo-router';
 
 import { FormularioLocal } from '@/components/telas/FormularioLocal';
-import { useLocaisParceiro } from '@/dados/areaParceiro';
+import { useLocaisParceiro, useParceiroLogado } from '@/dados/areaParceiro';
 
 export default function TelaEditarLocal() {
   const { localId } = useLocalSearchParams<{ localId: string }>();
   const local = useLocaisParceiro().find((l) => l.id === localId);
+  const { carregando } = useParceiroLogado();
 
+  if (carregando) return null;
   // Local removido ou URL inválida: volta para a lista
   if (!local) return <Redirect href="/area-parceiro/locais" />;
 

@@ -5,12 +5,17 @@ import { z } from "zod";
 import { badRequest, createError, internalError, ok, sendResponse } from "../common/ResponseHelper";
 
 import { validarAdmin } from "../services/Administradores";
+import { validarParceiroPorLogin } from "../services/Parceiros";
+
+export type Perfil = "admin" | "parceiro";
+type Autenticado = { perfil: Perfil; parceiroId?: number };
+type Sessao = Autenticado & { usuario: string; expira: number };
 
 const router = Router();
 const cookie = "vaga_livre_admin";
 const duracaoSessao = 8 * 60 * 60 * 1000;
 const janelaTentativas = 60_000;
-const sessoes = new Map<string, { usuario: string; expira: number }>();
+const sessoes = new Map<string, Sessao>();
 const tentativas = new Map<string, { total: number; expira: number }>();
 
 const credenciais = z.object({
@@ -48,17 +53,49 @@ export function origemPermitida(req: Request): boolean {
   return !origem || origem === origemFrontend || origem === `${req.protocol}://${req.get("Host")}`;
 }
 
+// Sessão disponível em res.locals.sessao depois de exigirSessao ou exigirAdmin
+export type SessaoAtual = Autenticado & { usuario: string };
+
+// Qualquer pessoa logada: administrador ou parceiro
+export const exigirSessao: RequestHandler = (req, res, next) => {
+  if (!origemPermitida(req)) {
+    sendResponse(res, createError("Origem não autorizada.", 403));
+    return;
+  }
+  const sessao = buscarSessao(req);
+  if (!sessao) {
+    sendResponse(res, createError("Entre na sua conta para continuar.", 401));
+    return;
+  }
+  res.locals.sessao = sessao;
+  next();
+};
+
 export const exigirAdmin: RequestHandler = (req, res, next) => {
   if (!origemPermitida(req)) {
     sendResponse(res, createError("Origem não autorizada.", 403));
     return;
   }
-  if (!buscarSessao(req)) {
+  const sessao = buscarSessao(req);
+  if (!sessao) {
     sendResponse(res, createError("Entre como administrador para continuar.", 401));
     return;
   }
+  // Parceiro logado não acessa rotas de administração
+  if (sessao.perfil !== "admin") {
+    sendResponse(res, createError("Acesso restrito a administradores.", 403));
+    return;
+  }
+  res.locals.sessao = sessao;
   next();
 };
+
+// Administrador tem prioridade; depois tenta o login de um parceiro aprovado e ativo
+async function autenticar(usuario: string, senha: string): Promise<Autenticado | null> {
+  if (await validarAdmin(usuario, senha)) return { perfil: "admin" };
+  const parceiro = await validarParceiroPorLogin(usuario, senha);
+  return parceiro ? { perfil: "parceiro", parceiroId: parceiro.id } : null;
+}
 
 function limparSessao(req: Request, res: Response): void {
   const token = lerToken(req);
@@ -97,12 +134,14 @@ router.post("/login", async (req, res) => {
   tentativas.set(ip, tentativa);
 
   const { usuario, senha } = entrada.data;
+  let autenticado: Autenticado | null;
   try {
-    if (!(await validarAdmin(usuario, senha))) {
-      return sendResponse(res, createError("Usuário ou senha inválidos.", 401));
-    }
+    autenticado = await autenticar(usuario, senha);
   } catch {
     return sendResponse(res, internalError("Não foi possível verificar as credenciais."));
+  }
+  if (!autenticado) {
+    return sendResponse(res, createError("Usuário ou senha inválidos.", 401));
   }
 
   for (const [token, sessao] of sessoes) {
@@ -111,13 +150,13 @@ router.post("/login", async (req, res) => {
   const anterior = lerToken(req);
   if (anterior) sessoes.delete(anterior);
   const token = randomBytes(32).toString("hex");
-  sessoes.set(token, { usuario, expira: Date.now() + duracaoSessao });
+  sessoes.set(token, { usuario, ...autenticado, expira: Date.now() + duracaoSessao });
   if (entrada.data.transporte === "bearer") {
-    return sendResponse(res, ok("Login realizado.", { usuario, perfil: "admin", token }));
+    return sendResponse(res, ok("Login realizado.", { usuario, ...autenticado, token }));
   }
   res.cookie(cookie, token, { ...opcoesCookie, maxAge: duracaoSessao });
 
-  return sendResponse(res, ok("Login realizado.", { usuario, perfil: "admin" }));
+  return sendResponse(res, ok("Login realizado.", { usuario, ...autenticado }));
 });
 
 router.get("/sessao", (req, res) => {
@@ -129,7 +168,8 @@ router.get("/sessao", (req, res) => {
 
   return sendResponse(res, ok("Sessão ativa.", {
     usuario: sessao.usuario,
-    perfil: "admin"
+    perfil: sessao.perfil,
+    parceiroId: sessao.parceiroId
   }));
 });
 

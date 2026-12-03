@@ -7,7 +7,7 @@ import { BotaoIcone } from '@/components/botoes/BotaoIcone';
 import { CartaoLocalParceiro } from '@/components/cartoes/CartaoLocalParceiro';
 import { DialogoConfirmacao } from '@/components/base/DialogoConfirmacao';
 import { TelaParceiro } from '@/components/telas/TelaParceiro';
-import { removerLocal, useLocaisParceiro, type LocalParceiro } from '@/dados/areaParceiro';
+import { removerLocal, useLocaisParceiro, useParceiroLogado, type LocalParceiro } from '@/dados/areaParceiro';
 import { useTelaPequena } from '@/hooks/useTelaPequena';
 import { rotaDoLocalParceiro } from '@/rotas';
 import { cores, espaco, tipografia } from '@/theme';
@@ -18,12 +18,21 @@ export default function TelaLocaisParceiro() {
   const telaPequena = useTelaPequena();
   // Local aguardando confirmação no pop-up
   const [excluindo, setExcluindo] = useState<LocalParceiro | null>(null);
+  const [erro, setErro] = useState('');
+  const { carregando } = useParceiroLogado();
 
   const novoLocal = () => router.push('/area-parceiro/locais/novo');
 
-  function confirmarExclusao() {
-    if (excluindo) removerLocal(excluindo.id);
+  async function confirmarExclusao() {
+    const local = excluindo;
     setExcluindo(null);
+    if (!local) return;
+    setErro('');
+    try {
+      await removerLocal(local.id);
+    } catch (falha) {
+      setErro(falha instanceof Error ? falha.message : 'Não foi possível excluir o local.');
+    }
   }
 
   return (
@@ -37,7 +46,15 @@ export default function TelaLocaisParceiro() {
       acaoFlutuante={<BotaoCircular icone="plus" rotulo="Novo local" onPress={novoLocal} />}
       espacoTitulo={38}
     >
-      {locais.length > 0 ? (
+      {erro !== '' && (
+        <Text style={styles.erro} accessibilityRole="alert">
+          {erro}
+        </Text>
+      )}
+
+      {carregando && <Text style={styles.vazio}>Carregando...</Text>}
+
+      {carregando ? null : locais.length > 0 ? (
         <View style={telaPequena ? celular.lista : styles.grade}>
           {locais.map((local) => (
             <View key={local.id} style={telaPequena ? undefined : [styles.celula, styles.celulaDesktop]}>
@@ -70,6 +87,11 @@ export default function TelaLocaisParceiro() {
 }
 
 const styles = StyleSheet.create({
+  erro: {
+    ...tipografia.pequeno,
+    color: cores.perigo,
+    marginBottom: espaco[4],
+  },
   grade: {
     flexDirection: 'row',
     flexWrap: 'wrap',

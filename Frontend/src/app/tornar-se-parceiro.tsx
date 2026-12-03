@@ -17,10 +17,13 @@ import { cores, espaco, fontes, tamanhoFonte, tipografia } from '@/theme';
 // No celular o formulário ocupa a largura da tela; em telas maiores fica centralizado com esta largura
 const LARGURA_FORMULARIO = 560;
 
-type Campo = 'nome' | 'cnpj' | 'email' | 'senha' | 'numcontato' | 'nomecontato' | 'endereco' | 'cameras';
+type Campo = 'nome' | 'cnpj' | 'email' | 'login' | 'senha' | 'numcontato' | 'nomecontato' | 'endereco' | 'cameras';
 
 // Algo@algo.algo, sem espaços: confere só o formato; se o e-mail existe, só a resposta da equipe dirá
 const FORMATO_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Login de acesso: 3 a 40 caracteres, sem espaços (mesma regra do backend, em routes/parcerias.ts)
+const FORMATO_LOGIN = /^[a-zA-Z0-9._-]{3,40}$/;
 
 const SENHA_MINIMA = 8;
 
@@ -39,6 +42,7 @@ export default function TelaTornarSeParceiro() {
   const insets = useSafeAreaInsets();
   const campoCnpj = useRef<TextInput>(null);
   const campoEmail = useRef<TextInput>(null);
+  const campoLogin = useRef<TextInput>(null);
   const campoSenha = useRef<TextInput>(null);
   const campoNomeContato = useRef<TextInput>(null);
   const campoNumContato = useRef<TextInput>(null);
@@ -47,6 +51,7 @@ export default function TelaTornarSeParceiro() {
   const [nome, setNome] = useState('');
   const [cnpj, setCnpj] = useState('');
   const [email, setEmail] = useState('');
+  const [login, setLogin] = useState('');
   const [senha, setSenha] = useState('');
   const [nomeContato, setNomeContato] = useState('');
   const [numContato, setNumContato] = useState('');
@@ -74,6 +79,10 @@ export default function TelaTornarSeParceiro() {
     else if (!cnpjValido(cnpj)) novos.cnpj = 'CNPJ inválido. Confira os números digitados.';
     if (!email.trim()) novos.email = 'Informe um e-mail para contato.';
     else if (!FORMATO_EMAIL.test(email.trim())) novos.email = 'E-mail inválido. Ex: contato@empresa.com.br';
+    if (!login.trim()) novos.login = 'Crie um login de acesso.';
+    else if (!FORMATO_LOGIN.test(login.trim())) {
+      novos.login = 'Use de 3 a 40 caracteres: letras, números, ponto, hífen ou sublinhado.';
+    }
     if (!senha) novos.senha = 'Crie uma senha.';
     else if (senha.length < SENHA_MINIMA) novos.senha = `A senha precisa ter ao menos ${SENHA_MINIMA} caracteres.`;
     if (!nomeContato.trim()) novos.nomecontato = 'Informe o nome do responsável.';
@@ -90,6 +99,7 @@ export default function TelaTornarSeParceiro() {
     try {
       await solicitarParceria({
         nome: nome.trim(), cnpj: limparCnpj(cnpj), email: email.trim(),
+        login: login.trim().toLowerCase(),
         senha, nomeContato: nomeContato.trim(), telefone: numContato,
         endereco: endereco.trim(), possuiCameras,
       });
@@ -196,6 +206,28 @@ export default function TelaTornarSeParceiro() {
                     autoCorrect={false}
                     autoComplete="email"
                     textContentType="emailAddress"
+                    returnKeyType="next"
+                    submitBehavior="submit"
+                    onSubmitEditing={() => campoLogin.current?.focus()}
+                  />
+                </Pergunta>
+
+                <Pergunta rotulo="Login" erro={erros.login}>
+                  <CampoTexto
+                    ref={campoLogin}
+                    value={login}
+                    onChangeText={(texto) => {
+                      setLogin(texto);
+                      limparErro('login');
+                    }}
+                    placeholder="Ex: estacionamento.central"
+                    accessibilityLabel="Login"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    // Junto com a senha nova, o navegador e o celular guardam o par login/senha
+                    autoComplete="username"
+                    textContentType="username"
+                    maxLength={40}
                     returnKeyType="next"
                     submitBehavior="submit"
                     onSubmitEditing={() => campoSenha.current?.focus()}

@@ -198,15 +198,31 @@ function derivarChave(
   });
 }
 
-export async function validarParceiro(
+export function validarParceiro(
   email: string,
+  senha: string
+): Promise<Parceiro | null> {
+  return validarCredencial("email", normalizarEmail(email), senha);
+}
+
+// Login escolhido na solicitação de parceria (guardado em minúsculas)
+export function validarParceiroPorLogin(
+  login: string,
+  senha: string
+): Promise<Parceiro | null> {
+  return validarCredencial("login", login.trim().toLowerCase(), senha);
+}
+
+async function validarCredencial(
+  coluna: "email" | "login",
+  valor: string,
   senha: string
 ): Promise<Parceiro | null> {
   const registro = abrirBanco().prepare(`
     SELECT ${camposPublicos}, senha_hash
     FROM parceiros
-    WHERE email = ?
-  `).get(normalizarEmail(email)) as
+    WHERE ${coluna} = ?
+  `).get(valor) as
     | (RegistroParceiro & { senha_hash: string })
     | undefined;
 

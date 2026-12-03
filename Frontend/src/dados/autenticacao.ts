@@ -5,14 +5,18 @@ import { API_URL } from './api';
 const web = Platform.OS === 'web';
 let token: string | undefined;
 
-type Sessao = { usuario: string; perfil: 'admin'; token?: string };
+// Mesmo formato de backend/src/routes/auth.ts
+export type Perfil = 'admin' | 'parceiro';
+export type Sessao = { usuario: string; perfil: Perfil; parceiroId?: number; token?: string };
 type Resposta<T> = { success: boolean; data?: T; error?: string };
 
-async function chamar<T>(rota: string, corpo?: object): Promise<T | null> {
-  let resposta: Response;
+type Metodo = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+// Envia com a sessão atual: cookie na web, token no celular
+async function enviar(caminho: string, corpo?: object, metodo: Metodo = corpo ? 'POST' : 'GET'): Promise<Response> {
   try {
-    resposta = await fetch(`${API_URL}/auth/${rota}`, {
-      method: corpo ? 'POST' : 'GET',
+    return await fetch(`${API_URL}${caminho}`, {
+      method: metodo,
       credentials: web ? 'include' : 'omit',
       headers: {
         ...(corpo ? { 'Content-Type': 'application/json' } : {}),
@@ -23,13 +27,26 @@ async function chamar<T>(rota: string, corpo?: object): Promise<T | null> {
   } catch {
     throw new Error('Não foi possível conectar ao servidor. Tente novamente.');
   }
+}
 
-  if (rota === 'sessao' && resposta.status === 401) return null;
+async function lerResposta<T>(resposta: Response): Promise<T> {
   const json = await resposta.json().catch(() => null) as Resposta<T> | null;
   if (!resposta.ok || !json?.success || json.data === undefined) {
     throw new Error(json?.error ?? 'Não foi possível concluir a solicitação.');
   }
   return json.data;
+}
+
+async function chamar<T>(rota: string, corpo?: object): Promise<T | null> {
+  const resposta = await enviar(`/auth/${rota}`, corpo);
+  if (rota === 'sessao' && resposta.status === 401) return null;
+  return lerResposta<T>(resposta);
+}
+
+// Rotas que exigem login (ex.: análise das solicitações e os locais da Área do Parceiro).
+// Sem método, usa POST quando há corpo e GET quando não há.
+export async function requisitarAutenticado<T>(caminho: string, corpo?: object, metodo?: Metodo): Promise<T> {
+  return lerResposta<T>(await enviar(caminho, corpo, metodo));
 }
 
 export async function entrar(usuario: string, senha: string) {

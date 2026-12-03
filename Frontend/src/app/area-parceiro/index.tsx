@@ -7,14 +7,15 @@ import { CartaoDetalhes } from '@/components/cartoes/CartaoDetalhes';
 import { IndicadorOcupacao } from '@/components/cartoes/IndicadorOcupacao';
 import { LinkAcao } from '@/components/botoes/LinkAcao';
 import { Botao } from '@/components/botoes/Botao';
+import { SeletorParceiro } from '@/components/navegacao/SeletorParceiro';
 import { TelaParceiro } from '@/components/telas/TelaParceiro';
 
 import {
   ocupacaoDoLocal,
-  parceiroLogado,
   porcentagem,
   resumoDosLocais,
   useLocaisParceiro,
+  useParceiroLogado,
 } from '@/dados/areaParceiro';
 
 import { useCameras } from '@/dados/camerasAoVivo';
@@ -32,6 +33,7 @@ import { cores, espaco, tipografia } from '@/theme';
 // Painel inicial da área do parceiro
 export default function TelaPainelParceiro() {
   const locais = useLocaisParceiro();
+  const { perfil, parceiro, carregando } = useParceiroLogado();
   const telaPequena = useTelaPequena();
 
   const [erroPainelIA, setErroPainelIA] = useState('');
@@ -67,6 +69,18 @@ export default function TelaPainelParceiro() {
     ? undefined
     : styles.dado;
 
+  // O administrador vê o nome do parceiro escolhido no seletor; o parceiro, uma saudação
+  let titulo = 'Área do parceiro';
+  if (parceiro) titulo = perfil === 'admin' ? parceiro.nome : `Olá, ${parceiro.nome}.`;
+
+  let semLocais = 'Nenhum local cadastrado ainda.';
+  if (carregando) semLocais = 'Carregando...';
+  else if (!parceiro) {
+    semLocais = perfil === 'admin'
+      ? 'Nenhum parceiro aprovado ainda.'
+      : 'Não encontramos o seu cadastro de parceiro. Fale com o administrador.';
+  }
+
   const divisor = telaPequena && (
     <View style={celular.divisor} />
   );
@@ -75,10 +89,12 @@ export default function TelaPainelParceiro() {
     <TelaParceiro
       secao="inicio"
       tituloAba="Área do parceiro"
-      titulo={`Olá, ${parceiroLogado.nome}.`}
+      titulo={titulo}
       subtitulo={`${resumo.locaisAtivos} estacionamento(s) ativo(s)`}
       espacoTitulo={ESPACO_SECOES_CELULAR}
     >
+      <SeletorParceiro />
+
       {divisor}
 
       <View style={[styles.dados, telaPequena && celular.dados]}>
@@ -228,7 +244,7 @@ export default function TelaPainelParceiro() {
         </View>
       ) : (
         <Text style={styles.vazio}>
-          Nenhum local cadastrado ainda.
+          {semLocais}
         </Text>
       )}
     </TelaParceiro>

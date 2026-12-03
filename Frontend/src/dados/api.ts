@@ -166,6 +166,7 @@ type PedidoParceria = {
   nome: string;
   cnpj: string;
   email: string;
+  login: string;
   senha: string;
   nomeContato: string;
   telefone: string;
