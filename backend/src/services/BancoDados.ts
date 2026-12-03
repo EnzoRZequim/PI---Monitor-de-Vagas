@@ -158,6 +158,36 @@ conexao.exec(`
       conexao.prepare("INSERT INTO migracoes (id) VALUES (?)").run(migracaoLogin);
     }
 
+    // Migracao: analise das solicitacoes pelo administrador e login dos parceiros aprovados
+    const migracaoAprovacao = "2026-12-aprovacao-parcerias";
+    if (!conexao.prepare("SELECT id FROM migracoes WHERE id = ?").get(migracaoAprovacao)) {
+      const colunasDe = (tabela: string) => new Set(
+        (conexao.prepare("SELECT name FROM pragma_table_info(?)").all(tabela) as { name: string }[])
+          .map(coluna => coluna.name)
+      );
+
+      const solicitacoes = colunasDe("solicitacoes_parceria");
+      for (const coluna of ["analisada_em", "analisada_por", "motivo_recusa"]) {
+        if (!solicitacoes.has(coluna)) {
+          conexao.exec(`ALTER TABLE solicitacoes_parceria ADD COLUMN ${coluna} TEXT;`);
+        }
+      }
+      if (!colunasDe("parceiros").has("login")) {
+        conexao.exec("ALTER TABLE parceiros ADD COLUMN login TEXT COLLATE NOCASE;");
+      }
+
+      conexao.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_parceiros_login
+          ON parceiros(login) WHERE login IS NOT NULL;
+
+        -- Solicitacao recusada libera o login para um novo pedido
+        DROP INDEX IF EXISTS idx_solicitacoes_login;
+        CREATE UNIQUE INDEX idx_solicitacoes_login
+          ON solicitacoes_parceria(login) WHERE login IS NOT NULL AND status <> 'recusada';
+      `);
+      conexao.prepare("INSERT INTO migracoes (id) VALUES (?)").run(migracaoAprovacao);
+    }
+
     conexao.exec("COMMIT;");
   } catch (erro) {
     try {
