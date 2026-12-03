@@ -1,3 +1,4 @@
+
 export type CameraStatus =
     | "PARADA"
     | "CONECTANDO"
@@ -9,6 +10,7 @@ export interface Camera {
     ID: string;
     Nome: string;
     MapaID: string;
+    BlocoID?: string | null;
     URL: string;
     IntervaloSegundos: number;
     UsarMascara: boolean;
@@ -20,6 +22,7 @@ export interface StatusCamera {
     ID: string;
     Nome: string;
     MapaID: string;
+    BlocoID?: string | null;
     Ativa: boolean;
     Status: CameraStatus;
     UltimoErro?: string;

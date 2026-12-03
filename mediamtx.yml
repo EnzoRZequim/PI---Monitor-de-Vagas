@@ -1,0 +1,5 @@
+# Configuração do MediaMTX para simular as câmeras (veja o README).
+# Rodando `mediamtx` na raiz do projeto, ele lê este arquivo e aceita qualquer caminho
+# (rtsp://localhost:8554/bloco-a, .../bloco-b...). Sem ele, recusa com "path is not configured".
+paths:
+  all_others:

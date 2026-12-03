@@ -10,6 +10,7 @@ export interface FrameExtractOptions {
   inputPath: string;
   outputDir: string;
   intervalSeconds?: number;
+  signal?: AbortSignal;
 }
 
 export interface CapturaAoVivoOptions {
@@ -31,16 +32,28 @@ export class Fatiador {
    */
   static async extractFrames(opts: FrameExtractOptions): Promise<string[]> {
     await mkdir(opts.outputDir, { recursive: true });
+    opts.signal?.throwIfAborted();
     const interval = opts.intervalSeconds ?? 5;
 
     return new Promise<string[]>((resolve, reject) => {
       const command = ffmpeg(opts.inputPath);
+      const cancelar = () => {
+        try { command.kill('SIGKILL'); } catch { /* ainda iniciando */ }
+        reject(new Error('Extração cancelada.'));
+      };
+      const limpar = () => opts.signal?.removeEventListener('abort', cancelar);
+      opts.signal?.addEventListener('abort', cancelar, { once: true });
       command
         .noAudio()
         .outputOptions('-vf', `fps=1/${interval}`)
         .outputOptions('-q:v', '2')
         .output(path.join(opts.outputDir, 'frame-%04d.jpg'))
+        .on('start', () => {
+          if (opts.signal?.aborted) cancelar();
+        })
         .on('end', async () => {
+          limpar();
+          if (opts.signal?.aborted) return;
           try {
             const files = await readdir(opts.outputDir);
             const frames = files
@@ -52,7 +65,10 @@ export class Fatiador {
             reject(err);
           }
         })
-        .on('error', reject)
+        .on('error', (erro) => {
+          limpar();
+          reject(erro);
+        })
         .run();
     });
   }
@@ -68,6 +84,11 @@ export class Fatiador {
     const inputOptions = ehRtsp ? ['-rtsp_transport', 'tcp'] : [];
 
     const command = ffmpeg(opts.url);
+    let parada = false;
+    let terminou = false;
+    const encerrar = () => {
+      try { command.kill('SIGKILL'); } catch { /* ainda iniciando */ }
+    };
 
     if (inputOptions.length > 0) {
       command.inputOptions(inputOptions);
@@ -78,34 +99,24 @@ export class Fatiador {
       .outputOptions('-vf', `fps=1/${interval}`)
       .outputOptions('-q:v', '2')
       .output(path.join(opts.outputDir, 'frame-%04d.jpg'))
-      .on('start', (linhaComando) => {
-        console.log('[FATIADOR] iniciando captura ao vivo:', linhaComando);
+      .on('start', () => {
+        if (parada) encerrar();
+        else console.log('[FATIADOR] captura ao vivo iniciada.');
       })
-      .on('stderr', (linha) => {
-        if (linha.includes('error') || linha.includes('Error') || linha.includes('failed')) {
-          console.error('[FATIADOR][FFMPEG]', linha);
-        }
-      })
-      .on('error', (erro) => {
-        console.error('[FATIADOR] erro na captura ao vivo:', erro.message);
-        if (opts.onFim) {
-          opts.onFim(erro.message);
-        }
+      .on('error', () => {
+        terminou = true;
+        if (!parada) opts.onFim?.('Falha na captura ao vivo.');
       })
       .on('end', () => {
-        if (opts.onFim) {
-          opts.onFim('captura encerrada');
-        }
+        terminou = true;
+        if (!parada) opts.onFim?.('captura encerrada');
       })
       .run();
 
     return {
       parar: () => {
-        try {
-          command.kill('SIGKILL');
-        } catch {
-          // Ignora se o processo já foi encerrado.
-        }
+        parada = true;
+        if (!terminou) encerrar();
       },
     };
   }

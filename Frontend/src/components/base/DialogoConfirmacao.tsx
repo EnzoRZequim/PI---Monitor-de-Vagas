@@ -1,3 +1,4 @@
+import type { ComponentProps, ReactNode } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Botao } from '@/components/botoes/Botao';
@@ -11,13 +12,26 @@ type Props = {
   mensagem: string;
   // Texto do botão que confirma (ex.: "Excluir")
   acao: string;
+  // Ícone do botão que confirma. Padrão: lixeira, para exclusões
+  icone?: ComponentProps<typeof BotaoIcone>['icone'];
   onConfirmar: () => void;
   onCancelar: () => void;
+  // Conteúdo extra entre a mensagem e os botões (ex.: campo de motivo da recusa)
+  children?: ReactNode;
 };
 
-// Pop-up que pede confirmação antes de uma ação destrutiva. O Figma não define este pop-up; segue o
-// estilo dos cartões e botões do design system.
-export function DialogoConfirmacao({ visivel, titulo, mensagem, acao, onConfirmar, onCancelar }: Props) {
+// Pop-up que pede confirmação antes de uma ação importante (exclusão, aprovação, recusa). O Figma não
+// define este pop-up; segue o estilo dos cartões e botões do design system.
+export function DialogoConfirmacao({
+  visivel,
+  titulo,
+  mensagem,
+  acao,
+  icone = 'trash-2',
+  onConfirmar,
+  onCancelar,
+  children,
+}: Props) {
   return (
     // Sem animação: ao fechar, quem usa limpa o item e o texto sumiria durante um fade
     <Modal visible={visivel} transparent animationType="none" onRequestClose={onCancelar}>
@@ -36,10 +50,11 @@ export function DialogoConfirmacao({ visivel, titulo, mensagem, acao, onConfirma
             {titulo}
           </Text>
           <Text style={styles.mensagem}>{mensagem}</Text>
+          {children}
 
           <View style={styles.botoes}>
             <Botao tipo="secundario" titulo="Cancelar" onPress={onCancelar} />
-            <BotaoIcone titulo={acao} icone="trash-2" onPress={onConfirmar} />
+            <BotaoIcone titulo={acao} icone={icone} onPress={onConfirmar} />
           </View>
         </CaixaGradiente>
       </View>

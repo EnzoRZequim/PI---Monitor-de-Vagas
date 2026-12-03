@@ -3,23 +3,24 @@ import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { CampoSelecao } from '@/components/campos/CampoTexto';
 import { GraficoBarras } from '@/components/graficos/GraficoBarras';
-import { GraficoLinha } from '@/components/graficos/GraficoLinha';
 import { TelaParceiro } from '@/components/telas/TelaParceiro';
-import { parceiroLogado, porcentagem, useLocaisParceiro } from '@/dados/areaParceiro';
-import { HORAS, ocupacaoPorHorario } from '@/dados/ocupacaoHoraria';
+import { porcentagem, useLocaisParceiro, useParceiroLogado } from '@/dados/areaParceiro';
+import { ocupacaoDoBloco, useOcupacaoAoVivo, useOcupacaoReal } from '@/dados/ocupacaoAoVivo';
 import { useTelaPequena } from '@/hooks/useTelaPequena';
 import { cores, espaco, larguras, tipografia } from '@/theme';
-
-const ROTULOS_HORAS = HORAS.map((hora) => `${hora}h`);
 
 // Análises da área do parceiro ("Dados" no Figma). No celular segue o Figma; no desktop o select vai ao
 // lado do título e, a partir de 1024px, os gráficos ficam lado a lado.
 export default function TelaDados() {
   const locais = useLocaisParceiro();
+  const { parceiro } = useParceiroLogado();
   const telaPequena = useTelaPequena();
   const { width } = useWindowDimensions();
   const ladoALado = width >= larguras.lg;
   const [localId, setLocalId] = useState<string | null>(null);
+  // Ocupação real dos blocos, atualizada enquanto a tela está aberta
+  useOcupacaoAoVivo();
+  useOcupacaoReal(locais.flatMap((l) => l.blocos));
 
   // Abre no primeiro local; se o escolhido for removido, volta para o primeiro
   const local = locais.find((l) => l.id === localId) ?? locais[0];
@@ -34,24 +35,18 @@ export default function TelaDados() {
     />
   );
 
-  const serie = local ? ocupacaoPorHorario(local.id) : null;
-  const barras = (local?.blocos ?? [])
-    .filter((bloco) => bloco.ativo)
-    .map((bloco) => ({ rotulo: bloco.nome, valor: porcentagem(bloco.vagasOcupadas, bloco.vagasTotais) }));
+  // Só os blocos ativos que já têm análise da IA entram no gráfico
+  const blocosAtivos = (local?.blocos ?? []).filter((bloco) => bloco.ativo);
+  const barras = blocosAtivos.flatMap((bloco) => {
+    const atual = ocupacaoDoBloco(bloco);
+    return atual.semDados ? [] : [{ rotulo: bloco.nome, valor: porcentagem(atual.vagasOcupadas, atual.vagasTotais) }];
+  });
 
   const graficoHorario = (
     <View style={[styles.secaoHorario, ladoALado && styles.coluna]}>
       <Text style={styles.tituloSecao}>Ocupação por horário</Text>
-      {serie ? (
-        <GraficoLinha
-          rotulos={ROTULOS_HORAS}
-          valores={serie}
-          legenda="Ocupação"
-          descricao={`Ocupação média por horário: ${serie.map((v, i) => `${ROTULOS_HORAS[i]} ${v}%`).join(', ')}.`}
-        />
-      ) : (
-        <Text style={styles.vazio}>Este local ainda não tem histórico de ocupação.</Text>
-      )}
+      {/* O backend guarda só a última análise de cada mapa, sem histórico ao longo do dia */}
+      <Text style={styles.vazio}>Sem histórico: o servidor ainda não guarda a ocupação ao longo do dia.</Text>
     </View>
   );
 
@@ -64,7 +59,9 @@ export default function TelaDados() {
           descricao={`Ocupação atual por bloco: ${barras.map((b) => `${b.rotulo} ${b.valor}%`).join(', ')}.`}
         />
       ) : (
-        <Text style={styles.vazio}>Nenhum bloco ativo neste local.</Text>
+        <Text style={styles.vazio}>
+          {blocosAtivos.length === 0 ? 'Nenhum bloco ativo neste local.' : 'Aguardando a análise das câmeras dos blocos.'}
+        </Text>
       )}
     </View>
   );
@@ -73,8 +70,8 @@ export default function TelaDados() {
     <TelaParceiro
       secao="dados"
       tituloAba="Dados"
-      titulo={parceiroLogado.nome}
-      subtitulo="Análises dos últimos 7 dias"
+      titulo={parceiro?.nome ?? 'Dados'}
+      subtitulo="Ocupação ao vivo dos blocos"
       acao={!telaPequena && selecao}
       espacoTitulo={ESPACO_TITULO_CELULAR}
     >

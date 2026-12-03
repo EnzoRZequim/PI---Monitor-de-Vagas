@@ -1,7 +1,7 @@
 import { StyleSheet, Text } from 'react-native';
 
 import { CaixaGradiente } from '@/components/base/CaixaGradiente';
-import { espaco, fontes, ocupacao, raio, tipografia } from '@/theme';
+import { cores, espaco, fontes, gradientes, ocupacao, raio, tipografia } from '@/theme';
 
 export function taxaDeOcupacao(ocupadas: number, total: number) {
   return total > 0 ? Math.min(ocupadas / total, 1) : 1;
@@ -20,10 +20,26 @@ type Props = {
   total: number;
   // Mostra a porcentagem de vagas livres (ex.: "60%") em vez de "ocupadas/total"
   porcentagemLivre?: boolean;
+  // Sem ocupação ainda (câmera ausente, parada ou sem análise): mostra este texto no lugar do número
+  semDados?: string;
 };
 
 // Badge com a quantidade de vagas ocupadas
-export function IndicadorOcupacao({ ocupadas, total, porcentagemLivre = false }: Props) {
+export function IndicadorOcupacao({ ocupadas, total, porcentagemLivre = false, semDados }: Props) {
+  if (semDados) {
+    return (
+      <CaixaGradiente
+        borda={gradientes.neutro.borda}
+        fundo={cores.superficie}
+        raio={raio.pilula}
+        espessura={1}
+        estiloConteudo={styles.conteudo}
+      >
+        <Text style={[styles.texto, { color: cores.textoSuave }]}>{semDados}</Text>
+      </CaixaGradiente>
+    );
+  }
+
   const cor = corDaOcupacao(ocupadas, total);
   const livre = Math.round((1 - taxaDeOcupacao(ocupadas, total)) * 100);
 

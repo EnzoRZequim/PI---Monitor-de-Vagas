@@ -8,6 +8,7 @@ import { registrarOcupacao } from './OcupacaoAtual';
 import type { Mapa } from '../types/Mapa';
 import type { OcupacaoMapa } from '../types/Ocupacao';
 import path from 'path';
+import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, unlink } from 'fs/promises';
 import { TEMP_DIR } from '../config/paths';
 
@@ -63,6 +64,9 @@ export class MonitorSession {
   private lastAnalysisTime = 0;
   private motionStartTime: number | null = null;
   private stopped = false;
+  private iniciou = false;
+  private readonly cancelamento = new AbortController();
+  private readonly execucao = randomUUID();
   private capturaAoVivo: { parar: () => void } | null = null;
   private outputDirAoVivo = '';
   private ultimaOcupacao: OcupacaoMapa | null = null;
@@ -74,11 +78,14 @@ export class MonitorSession {
   }
 
   async start(): Promise<void> {
+    if (this.stopped || this.iniciou) return;
+    this.iniciou = true;
     try {
       this.status = 'IDLE';
       this.config.onStatus('IDLE', { message: 'Carregando mapa...' });
 
       this.mapa = await buscarMapa(this.config.mapaId);
+      if (this.stopped) return;
       if (!this.mapa) {
         throw new Error('Mapa não encontrado.');
       }
@@ -89,24 +96,27 @@ export class MonitorSession {
       }
 
       this.config.onStatus('IDLE', { message: 'Extraindo frames do vídeo...' });
-      const outputDir = path.join(TEMP_DIR, `frames_${this.config.sessionId}`);
+      const outputDir = path.join(TEMP_DIR, `frames_${this.config.sessionId}_${this.execucao}`);
       this.frames = await Fatiador.extractFrames({
         inputPath: this.config.videoPath,
         outputDir: outputDir,
+        signal: this.cancelamento.signal,
         intervalSeconds: this.config.intervalSeconds,
       });
 
+      if (this.stopped) return;
       if (this.frames.length === 0) {
         throw new Error('Nenhum frame extraído do vídeo.');
       }
 
       this.currentFrameIndex = 0;
       this.lastAnalysisTime = Date.now();
-      this.stopped = false;
 
       this.config.onStatus('IDLE', { message: 'Iniciando monitoramento...' });
       await this.processNextFrame();
     } catch (err: any) {
+      if (this.stopped) return;
+      this.stop();
       this.status = 'ERROR';
       this.config.onError(err.message || 'Erro ao iniciar monitoramento.');
       this.config.onStatus('ERROR', { error: err.message });
@@ -114,7 +124,9 @@ export class MonitorSession {
   }
 
   stop(): void {
+    if (this.stopped) return;
     this.stopped = true;
+    this.cancelamento.abort();
     this.status = 'STOPPED';
 
     if (this.timer) {
@@ -137,9 +149,10 @@ export class MonitorSession {
   }
 
   private async iniciarMonitoramentoAoVivo(): Promise<void> {
-    this.outputDirAoVivo = path.join(TEMP_DIR, `frames_${this.config.sessionId}`);
+    this.outputDirAoVivo = path.join(TEMP_DIR, `frames_${this.config.sessionId}_${this.execucao}`);
 
     await mkdir(this.outputDirAoVivo, { recursive: true });
+    if (this.stopped) return;
 
     this.config.onStatus('OBSERVING', {
       message: 'Conectando ao vídeo em tempo real...',
@@ -161,9 +174,10 @@ export class MonitorSession {
     this.currentFrameIndex = 0;
     this.ultimoFrameNumero = 0;
     this.lastAnalysisTime = 0;
-    this.stopped = false;
 
     await this.aguardarPrimeiroFrame();
+    if (this.stopped) return;
+    this.lastAnalysisTime = Date.now() - this.config.intervalSeconds * 1000;
 
     this.config.onStatus('OBSERVING', {
       message: 'Monitoramento ao vivo iniciado.',
@@ -224,6 +238,7 @@ export class MonitorSession {
           if (this.stopped) return;
 
           await this.processarFrame(item.caminho, item.numero);
+          if (this.stopped) return;
           this.ultimoFrameNumero = item.numero;
           await this.limparFramesAntigos(item.numero);
         }
@@ -235,6 +250,8 @@ export class MonitorSession {
         console.error('[MONITOR] erro no loop de frames ao vivo:', erro.message);
         this.config.onError(erro.message || 'Erro no monitoramento ao vivo.');
         this.config.onStatus('ERROR', { error: erro.message });
+        if (this.config.onStreamDown) this.config.onStreamDown('Falha no loop de frames.');
+        else this.stop();
       }
     }
   }
@@ -259,7 +276,7 @@ export class MonitorSession {
   }
 
   private iniciarWatchdog(): void {
-    if (this.watchdog) return;
+    if (this.stopped || this.watchdog) return;
 
     this.watchdog = setInterval(() => {
       if (this.stopped) return;
@@ -304,7 +321,8 @@ export class MonitorSession {
   }
 
   private async processNextFrame(): Promise<void> {
-    if (this.stopped || this.currentFrameIndex >= this.frames.length) {
+    if (this.stopped) return;
+    if (this.currentFrameIndex >= this.frames.length) {
       this.status = 'COMPLETED';
       this.config.onStatus('COMPLETED', { message: 'Vídeo processado completamente.' });
       return;
@@ -347,8 +365,10 @@ export class MonitorSession {
     framePath: string,
     indice: number
   ): Promise<ResultadoProcessamento> {
+    if (this.stopped) return 'ignorado';
     const fs = await import('fs/promises');
     const frameBuffer = await fs.readFile(framePath);
+    if (this.stopped) return 'ignorado';
     const agora = Date.now();
 
     const regions = this.getVagaRegions();
@@ -362,6 +382,10 @@ export class MonitorSession {
         this.config.useMask,
         regions.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h }))
       );
+      if (this.stopped) {
+        this.detector.reset();
+        return 'ignorado';
+      }
       motionDetected = result.motionDetected;
       motionInfo = { changedPixels: result.changedPixels, totalPixels: result.totalPixels, ratio: result.ratio };
     }
@@ -416,7 +440,11 @@ export class MonitorSession {
     });
 
     try {
-      const ocupacao = await enfileirarInferencia(() => separarVagas(frameBuffer, this.mapa!));
+      const ocupacao = await enfileirarInferencia(async () => {
+        if (this.stopped) return null;
+        return separarVagas(frameBuffer, this.mapa!);
+      });
+      if (this.stopped || !ocupacao) return 'ignorado';
 
       const houveMudanca = this.compararOcupacao(ocupacao);
 
@@ -446,6 +474,7 @@ export class MonitorSession {
 
       return 'analisado';
     } catch (err: any) {
+      if (this.stopped) return 'ignorado';
       this.config.onError(err.message || 'Erro na análise de ocupação.');
       return 'erro';
     }

@@ -3,12 +3,17 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { BotaoIcone } from '@/components/botoes/BotaoIcone';
 import { Cabecalho } from '@/components/navegacao/Cabecalho';
+import { useCatalogoCarregado } from '@/dados/parceiros';
 import { useTelaPequena } from '@/hooks/useTelaPequena';
 import { cores, espaco, tipografia } from '@/theme';
 
 // Exibida quando a URL aponta para um parceiro ou campus que não existe
 export function LocalNaoEncontrado() {
   const telaPequena = useTelaPequena();
+  const carregado = useCatalogoCarregado();
+
+  // O catálogo vem do backend: até a resposta chegar, ainda não dá para dizer que o local não existe
+  if (!carregado) return <View style={styles.tela} />;
 
   return (
     <View style={styles.tela}>

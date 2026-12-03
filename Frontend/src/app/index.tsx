@@ -6,8 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BotaoIcone } from '@/components/botoes/BotaoIcone';
 import { AcoesParceiro, Cabecalho } from '@/components/navegacao/Cabecalho';
 import { Logo } from '@/components/base/Logo';
-import { buscarCampus, buscarParceiro, type Campus } from '@/dados/parceiros';
-import { lerUltimoLocal } from '@/dados/ultimoLocal';
+import { buscarCampus, useParceiros, type Campus } from '@/dados/parceiros';
+import { lerUltimoLocal, type UltimoLocal } from '@/dados/ultimoLocal';
 import { useTelaPequena } from '@/hooks/useTelaPequena';
 import { rotaDoCampus } from '@/rotas';
 import { cores, espaco, fontes, LARGURA_CONTEUDO, tipografia } from '@/theme';
@@ -24,7 +24,8 @@ const DESCRICAO_CELULAR =
   'Evite filas desnecessárias, voltas pelo estacionamento, e atraso nos compromissos.';
 
 export default function TelaInicial() {
-  const [ultimo, setUltimo] = useState<UltimoVisitado | null>(null);
+  const [salvo, setSalvo] = useState<UltimoLocal | null>(null);
+  const parceiros = useParceiros();
   const telaPequena = useTelaPequena();
   const insets = useSafeAreaInsets();
 
@@ -33,15 +34,18 @@ export default function TelaInicial() {
     useCallback(() => {
       let ativo = true;
       lerUltimoLocal().then((local) => {
-        // Ignora locais salvos que não existem mais na lista de parceiros
-        const campus = local && buscarCampus(buscarParceiro(local.parceiroId), local.campusId);
-        if (ativo) setUltimo(local && campus ? { parceiroId: local.parceiroId, campus } : null);
+        if (ativo) setSalvo(local);
       });
       return () => {
         ativo = false;
       };
     }, []),
   );
+
+  // Ignora locais salvos que não existem mais. O catálogo vem do backend, então a conta é refeita
+  // quando ele chega (antes disso o atalho fica escondido).
+  const campusSalvo = salvo && buscarCampus(parceiros.find((p) => p.id === salvo.parceiroId), salvo.campusId);
+  const ultimo: UltimoVisitado | null = salvo && campusSalvo ? { parceiroId: salvo.parceiroId, campus: campusSalvo } : null;
 
   const acessarLocais = () => router.push('/parceiros');
 

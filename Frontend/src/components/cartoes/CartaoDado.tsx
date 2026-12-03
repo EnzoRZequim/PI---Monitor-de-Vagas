@@ -1,4 +1,4 @@
-import { StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
 
 import { CaixaGradiente } from '@/components/base/CaixaGradiente';
 import { useTelaPequena } from '@/hooks/useTelaPequena';
@@ -11,18 +11,21 @@ type Props = {
   legenda?: string;
   // Caixa externa (ex.: largura flexível no desktop)
   style?: StyleProp<ViewStyle>;
+  // Com onPress o cartão vira um botão (ex.: "Câmeras ativas" abre a tela de câmeras)
+  onPress?: () => void;
 };
 
 // Cartão de número do painel do parceiro ("Dashboard" no Figma)
-export function CartaoDado({ titulo, valor, legenda, style }: Props) {
+export function CartaoDado({ titulo, valor, legenda, style, onPress }: Props) {
   const telaPequena = useTelaPequena();
 
-  return (
+  const cartao = (
     <CaixaGradiente
       borda={gradientes.destaque.borda}
       fundo={cores.superficie}
       raio={raio.cartao}
-      style={[styles.cartao, telaPequena && styles.cartaoCelular, style]}
+      // Como botão, o tamanho vem do Pressable por fora e o cartão só o preenche
+      style={onPress ? styles.preenche : [styles.cartao, telaPequena && styles.cartaoCelular, style]}
       estiloConteudo={styles.conteudo}
     >
       {/* No celular o título quebra em até duas linhas, como no Figma */}
@@ -39,9 +42,24 @@ export function CartaoDado({ titulo, valor, legenda, style }: Props) {
       )}
     </CaixaGradiente>
   );
+
+  if (!onPress) return cartao;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${titulo}: ${valor}`}
+      style={[styles.cartao, telaPequena && styles.cartaoCelular, style]}
+    >
+      {cartao}
+    </Pressable>
+  );
 }
 
 const styles = StyleSheet.create({
+  preenche: {
+    flexGrow: 1,
+  },
   cartao: {
     width: 145,
   },

@@ -1,70 +1,116 @@
 # APP Vaga Livre 🅿️
 
-**Sua vaga, sem voltas.** Uma IA lê imagens de câmeras de estacionamento e o app mostra as vagas livres e ocupadas.
+Câmeras filmam o estacionamento, a IA marca cada vaga como livre ou ocupada e o app mostra o mapa ao vivo.
 
-## Pastas
+Comandos para o **PowerShell**. Todo terminal novo começa na **pasta do projeto**.
 
-- `Frontend/`: app (Expo, celular e web)
-- `backend/`: API e IA de classificação das vagas
-- `frontend-admin/`: editor web de mapas (opcional)
+## Primeira vez
 
-## Baixar
-
-Pré-requisitos: [Git](https://git-scm.com/) e [Node.js LTS](https://nodejs.org/).
+Instale os programas, depois feche e abra o PowerShell:
 
 ```powershell
-git clone -b Front-end https://github.com/EnzoRZequim/PI---Monitor-de-Vagas.git
-cd PI---Monitor-de-Vagas
+winget install Git.Git GitHub.GitLFS OpenJS.NodeJS.LTS Gyan.FFmpeg bluenviron.mediamtx
 ```
 
-> Use a branch `Front-end`: a `master` não tem o app.
-
-## Rodar o app
-
-```powershell
-cd Frontend
-npm install
-npx expo start
-```
-
-Aperte `w` para abrir no navegador, ou escaneie o QR code com o Expo Go (celular na mesma rede Wi-Fi). Sem o backend, o app usa dados simulados.
-
-## Rodar o backend (para o app mostrar a IA)
-
-O backend precisa do arquivo do modelo de IA, que fica no **Git LFS** (o Git guarda arquivos grandes fora do repositório normal). Instale o [Git LFS](https://git-lfs.com/) uma vez e, na raiz do projeto:
+Baixe o projeto e instale as dependências:
 
 ```powershell
 git lfs install
-git lfs pull --include="data/models/classificador_vagas.onnx"
+git clone https://github.com/EnzoRZequim/PI---Monitor-de-Vagas.git
+cd PI---Monitor-de-Vagas
+cd backend;  npm install; cd ..
+cd Frontend; npm install; cd ..
+```
+
+Crie seu login (senha com 8 caracteres ou mais):
+
+```powershell
 cd backend
-npm install
-$env:MONITOR_DEMO = "true"
+$env:ADMIN_USUARIO = "seu-usuario"; $env:ADMIN_SENHA = "sua-senha-aqui"
+npx tsx src/scripts/criar-admin.ts
+cd ..
+```
+
+## Rodar
+
+Deixe cada terminal aberto.
+
+**Em um terminal, rode o front:**
+
+```powershell
+cd Frontend
+npx expo start
+```
+
+Aperte `w` para abrir no navegador (`http://localhost:8081`).
+
+**Em outro terminal, rode o back:**
+
+```powershell
+cd backend
 npm run dev
 ```
 
-Pronto quando aparecer `[DEMO] Video: 3 frames, repetindo em loop.` O `MONITOR_DEMO` liga a análise de demonstração dos mapas de teste, que o app lê.
+Pronto quando aparecer `API disponível em http://localhost:3000`.
 
-**No celular**, o `localhost` é o próprio aparelho: em `Frontend/`, copie `.env.example` para `.env` e coloque o IP do computador (veja com `ipconfig`):
+**Em outro terminal, ligue o servidor das câmeras:**
 
+```powershell
+mediamtx
 ```
-EXPO_PUBLIC_API_URL=http://192.168.0.10:3000
+
+**Em outro terminal, ligue a câmera do Bloco A:**
+
+```powershell
+ffmpeg -re -loop 1 -i "data/images/estacionamento 2.jpg" -vf fps=25 -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -f rtsp -rtsp_transport tcp rtsp://localhost:8554/bloco-a
 ```
 
-## Como saber que a IA está funcionando
+**Em outro terminal, ligue a câmera do Bloco B:**
 
-No app: **Nossos parceiros › IMT › IMT - São Caetano**.
+```powershell
+ffmpeg -re -stream_loop -1 -i data/videos/TesteVideo.mp4 -an -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -f rtsp -rtsp_transport tcp rtsp://localhost:8554/bloco-b
+```
 
-- **Bloco A:** `16/32`, número fixo.
-- **Bloco B:** `27/42`, `27/42`, `22/42`, repetindo a cada 5 s.
-- Os outros blocos são simulados.
+## Cadastrar as câmeras (primeira vez)
 
-## Problemas comuns
+1. Entre em `http://localhost:8081/login` com seu login.
+2. Clique no cartão **Câmeras ativas**.
+3. Cadastre as duas câmeras, com intervalo **5** e **Otimizar por movimento desligado**:
+
+| Nome | Mapa | URL do vídeo |
+|------|------|--------------|
+| Câmera Bloco A | teste2 | `rtsp://localhost:8554/bloco-a` |
+| Câmera Bloco B | TesteVideo | `rtsp://localhost:8554/bloco-b` |
+
+O selo fica verde (**Ao vivo**). Depois disso o backend liga as câmeras sozinho.
+
+## Ver funcionando
+
+Abra **Acessar Locais › Instituto Mauá › IMT - São Caetano**. Os Blocos A e B mostram a ocupação medida pela IA, e o mapa de cada bloco se atualiza sozinho.
+
+## Testar com um mapa novo
+
+1. Crie o mapa em **Mapas e IA › Editor de mapas**. A imagem fica salva em `data/images/<ID do mapa>.jpg`.
+2. Em outro terminal, transforme essa imagem numa câmera (troque `<ID do mapa>` nos dois lugares):
+
+```powershell
+ffmpeg -re -loop 1 -i data/images/<ID do mapa>.jpg -vf "fps=25,scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -f rtsp -rtsp_transport tcp rtsp://localhost:8554/<ID do mapa>
+```
+
+3. Na aba **Câmeras**, cadastre uma câmera com esse mapa e a URL `rtsp://localhost:8554/<ID do mapa>`.
+4. Para o mapa aparecer em **Acessar Locais**: em **Locais**, edite o local, clique em **+ adicionar bloco**, crie o bloco e clique no ícone de mapa dele. Na aba Câmeras, clique em **Usar no <bloco>** na câmera do passo 3.
+
+## Problemas
 
 | Problema | Solução |
 |----------|---------|
-| O clone demora ou baixa ~400 MB | É o Git LFS baixando os modelos. Antes do `git clone`: `$env:GIT_LFS_SKIP_SMUDGE = "1"` (o app não precisa deles). |
-| O backend fecha ao iniciar | Falta o modelo (`git lfs pull ...` acima) ou a porta 3000 está ocupada. |
-| No celular só aparecem dados simulados | Falta o `.env` com o IP do computador, ou o firewall bloqueia a porta 3000. |
-| `npm install` mostra vulnerabilidades | É esperado. **Não rode `npm audit fix --force`**: quebra o Expo. |
+| `EADDRINUSE ... :3000` | Já tem um backend aberto. Feche o outro terminal ou rode `Stop-Process -Id (Get-NetTCPConnection -LocalPort 3000 -State Listen).OwningProcess`. |
+| Login: "8 a 256 caracteres" | Senha curta. Use 8 caracteres ou mais. |
+| Login: "Já existe um administrador" | Esse usuário já existe. Use outro nome. |
+| Câmera em **Erro** | Confira se os terminais das câmeras estão abertos. |
+| Câmera **Ao vivo** sem análise nova | Clique em **Reiniciar** na câmera. |
+| `ffmpeg` ou `mediamtx` não reconhecido | Feche e abra o PowerShell. |
+| Backend fecha com outro erro | Rode `git lfs pull` (faltam os modelos da IA). |
+| `npm audit` mostra vulnerabilidades | Normal. Não rode `npm audit fix --force`. |
 
-Mais detalhes (API, estrutura, treino da IA): [`docs/estrutura_projeto.md`](docs/estrutura_projeto.md).
+O login e as câmeras ficam só neste PC (`data/`, fora do git). Locais e blocos criados na área do parceiro ficam só no navegador.

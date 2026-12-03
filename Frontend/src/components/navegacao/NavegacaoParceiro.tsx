@@ -5,9 +5,10 @@ import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native
 
 import { BarraNavegacao } from '@/components/navegacao/BarraNavegacao';
 import { encerrarSessao } from '@/dados/autenticacao';
+import { usePerfil } from '@/hooks/usePerfil';
 import { cores, espaco, fontes, tipografia } from '@/theme';
 
-export type SecaoParceiro = 'inicio' | 'locais' | 'dados';
+export type SecaoParceiro = 'inicio' | 'locais' | 'dados' | 'solicitacoes';
 
 type Item = {
   titulo: string;
@@ -16,14 +17,29 @@ type Item = {
   // Sem rota o item aparece, mas não faz nada
   rota?: Href;
   sair?: boolean;
+  // Só aparece para administradores (a rota também é bloqueada em app/admin/_layout.tsx)
+  somenteAdmin?: boolean;
 };
 
 const ITENS: Item[] = [
   { titulo: 'Início', icone: 'home', secao: 'inicio', rota: '/area-parceiro' },
   { titulo: 'Locais', icone: 'grid', secao: 'locais', rota: '/area-parceiro/locais' },
   { titulo: 'Dados', icone: 'database', secao: 'dados', rota: '/area-parceiro/dados' },
+  {
+    titulo: 'Solicitações',
+    icone: 'user-check',
+    secao: 'solicitacoes',
+    rota: '/admin/solicitacoes',
+    somenteAdmin: true,
+  },
   { titulo: 'Sair', icone: 'log-out', rota: '/', sair: true },
 ];
+
+// O administrador vê os itens do parceiro e os de administração; o parceiro, só os dele
+function useItens() {
+  const perfil = usePerfil();
+  return ITENS.filter((item) => !item.somenteAdmin || perfil === 'admin');
+}
 
 async function abrir(item: Item) {
   if (!item.rota) return;
@@ -43,9 +59,11 @@ async function abrir(item: Item) {
 
 // Navegação da área do parceiro no Cabecalho do desktop
 export function NavegacaoParceiro({ ativa }: { ativa: SecaoParceiro }) {
+  const itens = useItens();
+
   return (
     <View style={styles.linha}>
-      {ITENS.map((item) => (
+      {itens.map((item) => (
         <ItemNavegacao key={item.titulo} item={item} ativo={item.secao === ativa} />
       ))}
     </View>
@@ -82,9 +100,11 @@ function ItemNavegacao({ item, ativo }: { item: Item; ativo: boolean }) {
 
 // Barra inferior no celular ("Navbar" no Figma)
 export function BarraParceiro() {
+  const itens = useItens();
+
   return (
     <BarraNavegacao
-      itens={ITENS.map((item) => ({
+      itens={itens.map((item) => ({
         titulo: item.titulo,
         icone: item.icone,
         perigo: item.sair,
