@@ -8,6 +8,8 @@ import { IMAGES_DIR, TEMP_DIR } from "./config/paths";
 
 import authRouter, { origemFrontend } from "./routes/auth";
 import parceriasRouter from "./routes/parcerias";
+import estacionamentosRouter from "./routes/estacionamentos";
+import blocosRouter from "./routes/blocos";
 import mapasRouter from "./routes/mapas";
 import { camerasRouter } from "./routes/cameras";
 import { monitorRouter, anexarWebSocket } from "./routes/monitor";
@@ -28,6 +30,14 @@ const corsAutenticacao = cors({
 
 app.use("/auth", corsAutenticacao, express.json(), authRouter);
 app.use("/parcerias", corsAutenticacao, express.json(), parceriasRouter);
+
+app.use(
+  "/parceiros",
+  corsAutenticacao,
+  express.json(),
+  estacionamentosRouter,
+  blocosRouter
+);
 
 app.use(cors());
 app.use(express.json());

@@ -19,6 +19,7 @@ import {
 } from '../services/CameraManager';
 
 import { buscarMapa } from '../services/MapaStorage';
+import { abrirBanco } from '../services/BancoDados';
 
 import {
     ok,
@@ -41,12 +42,30 @@ const esquemaCamera = z.object({
         /^[a-zA-Z0-9-]+$/,
         'ID da câmera inválido.'
     ),
-    Nome: z.string().min(1, 'Nome é obrigatório.'),
-    MapaID: z.string().min(1, 'MapaID é obrigatório.'),
+
+    Nome: z.string().trim().min(
+        1,
+        'Nome é obrigatório.'
+    ),
+
+    MapaID: z.string().regex(
+        /^[a-zA-Z0-9-]+$/,
+        'ID do mapa inválido.'
+    ),
+
+    BlocoID: z.string().regex(
+        /^[a-zA-Z0-9-]+$/,
+        'ID do bloco inválido.'
+    ).nullable().optional(),
+
     URL: z.string().url('URL inválida.'),
+
     IntervaloSegundos: z.number().int().min(1).max(60),
+
     UsarMascara: z.boolean(),
+
     OtimizarMovimento: z.boolean(),
+
     Ativa: z.boolean()
 });
 
@@ -62,6 +81,67 @@ function validarUrlVideo(url: string): boolean {
     } catch {
         return false;
     }
+}
+
+type RegistroVinculoCamera = {
+    id: string;
+    mapa_id: string | null;
+    bloco_ativo: number;
+    parceiro_ativo: number;
+};
+
+function validarVinculoCamera(camera: Camera) {
+
+    // Compatibilidade com câmeras legadas.
+    if (camera.BlocoID == null) {
+        return null;
+    }
+
+    const bloco = abrirBanco().prepare(`
+        SELECT
+            b.id,
+            b.mapa_id,
+            b.ativo AS bloco_ativo,
+            p.ativo AS parceiro_ativo
+        FROM blocos b
+        INNER JOIN estacionamentos e
+            ON e.id = b.estacionamento_id
+        INNER JOIN parceiros p
+            ON p.id = e.parceiro_id
+        WHERE b.id = ?
+    `).get(camera.BlocoID) as
+        | RegistroVinculoCamera
+        | undefined;
+
+    if (!bloco) {
+        return notFound('Bloco não encontrado.');
+    }
+
+    if (!bloco.mapa_id) {
+        return conflict(
+            'O bloco ainda não possui um mapa associado.'
+        );
+    }
+
+    if (bloco.mapa_id !== camera.MapaID) {
+        return conflict(
+            'O mapa da câmera deve corresponder ao mapa do bloco.'
+        );
+    }
+
+    if (camera.Ativa && bloco.bloco_ativo !== 1) {
+        return conflict(
+            'Não é possível ativar uma câmera de um bloco inativo.'
+        );
+    }
+
+    if (camera.Ativa && bloco.parceiro_ativo !== 1) {
+        return conflict(
+            'Não é possível ativar uma câmera de um parceiro inativo.'
+        );
+    }
+
+    return null;
 }
 
 // Listar todas as câmeras
@@ -189,15 +269,22 @@ router.post('/', async (req, res) => {
         }
 
         const camera: Camera = {
-            ID: dados.ID,
-            Nome: dados.Nome,
-            MapaID: dados.MapaID,
-            URL: dados.URL,
-            IntervaloSegundos: dados.IntervaloSegundos,
-            UsarMascara: dados.UsarMascara,
-            OtimizarMovimento: dados.OtimizarMovimento,
-            Ativa: dados.Ativa
-        };
+    ID: dados.ID,
+    Nome: dados.Nome,
+    MapaID: dados.MapaID,
+    BlocoID: dados.BlocoID ?? null,
+    URL: dados.URL,
+    IntervaloSegundos: dados.IntervaloSegundos,
+    UsarMascara: dados.UsarMascara,
+    OtimizarMovimento: dados.OtimizarMovimento,
+    Ativa: dados.Ativa
+};
+
+const erroVinculo = validarVinculoCamera(camera);
+
+if (erroVinculo) {
+    return sendResponse(res, erroVinculo);
+}
 
         const criada = await criarCamera(camera);
 
@@ -281,50 +368,58 @@ router.put('/:ID', async (req, res) => {
         }
 
         const atualizada: Camera = {
-            ...camera,
+    ...camera,
 
-            ...(dados.Nome !== undefined && {
-                Nome: dados.Nome
-            }),
+    ...(dados.Nome !== undefined && {
+        Nome: dados.Nome
+    }),
 
-            ...(dados.MapaID !== undefined && {
-                MapaID: dados.MapaID
-            }),
+    ...(dados.MapaID !== undefined && {
+        MapaID: dados.MapaID
+    }),
 
-            ...(dados.URL !== undefined && {
-                URL: dados.URL
-            }),
+    ...(dados.BlocoID !== undefined && {
+        BlocoID: dados.BlocoID
+    }),
 
-            ...(dados.IntervaloSegundos !== undefined && {
-                IntervaloSegundos: dados.IntervaloSegundos
-            }),
+    ...(dados.URL !== undefined && {
+        URL: dados.URL
+    }),
 
-            ...(dados.UsarMascara !== undefined && {
-                UsarMascara: dados.UsarMascara
-            }),
+    ...(dados.IntervaloSegundos !== undefined && {
+        IntervaloSegundos: dados.IntervaloSegundos
+    }),
 
-            ...(dados.OtimizarMovimento !== undefined && {
-                OtimizarMovimento: dados.OtimizarMovimento
-            }),
+    ...(dados.UsarMascara !== undefined && {
+        UsarMascara: dados.UsarMascara
+    }),
 
-            ...(dados.Ativa !== undefined && {
-                Ativa: dados.Ativa
-            })
-        };
+    ...(dados.OtimizarMovimento !== undefined && {
+        OtimizarMovimento: dados.OtimizarMovimento
+    }),
+
+    ...(dados.Ativa !== undefined && {
+        Ativa: dados.Ativa
+    })
+};
+
+const erroVinculo = validarVinculoCamera(atualizada);
+
+if (erroVinculo) {
+    return sendResponse(res, erroVinculo);
+}
 
         await salvarCamera(atualizada);
 
         // Verifica se alguma configuração de
         // monitoramento foi modificada.
         const configuracaoAlterada =
-            atualizada.MapaID !== camera.MapaID ||
-            atualizada.URL !== camera.URL ||
-            atualizada.IntervaloSegundos !==
-                camera.IntervaloSegundos ||
-            atualizada.UsarMascara !==
-                camera.UsarMascara ||
-            atualizada.OtimizarMovimento !==
-                camera.OtimizarMovimento;
+    atualizada.BlocoID !== camera.BlocoID ||
+    atualizada.MapaID !== camera.MapaID ||
+    atualizada.URL !== camera.URL ||
+    atualizada.IntervaloSegundos !== camera.IntervaloSegundos ||
+    atualizada.UsarMascara !== camera.UsarMascara ||
+    atualizada.OtimizarMovimento !== camera.OtimizarMovimento;
 
         // Interrompe o monitoramento caso a câmera
         // esteja desativada.
